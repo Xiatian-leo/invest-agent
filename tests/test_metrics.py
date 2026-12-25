@@ -170,3 +170,16 @@ def test_session_info_boundaries():
     assert session_info("HK", datetime(2026, 12, 24, 11, 0, tzinfo=CN))[0] == "交易中"
     assert session_info("HK", datetime(2026, 12, 24, 14, 0, tzinfo=CN)) == ("已收盘", None)  # 平安夜半日市
     assert session_info("HK", datetime(2026, 12, 23, 14, 0, tzinfo=CN))[0] == "交易中"
+
+
+def test_alias_is_display_only(settings):
+    """别名只改显示名：报告用简称，但 metrics 的键仍是 ticker（内部流通以代码为准）。"""
+    from invest_agent.config import Account, Holding, Portfolio
+    from invest_agent.market.snapshot import collect_instruments
+
+    portfolio = Portfolio(account=Account(invested_ratio=0.8), holdings=[
+        Holding(ticker="110022", name="易方达消费行业", alias="消费", direction="semiconductor", type="otc"),
+    ])
+    an = analyze(settings, portfolio, fake_snapshot(settings, portfolio), NOW, collect_instruments(settings, portfolio))
+    assert "110022" in an.metrics and an.metrics["110022"].name == "消费"
+    assert an.metrics["110022"].symbol == "110022"
