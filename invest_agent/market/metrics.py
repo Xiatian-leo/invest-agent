@@ -384,6 +384,8 @@ def analyze(
     instruments = instruments or {}
     lookback = settings.risk_policy.direction_rules.trailing_lookback_days
     notes: list[str] = []
+    # 别名只用于显示（报告/对话用简称）；内部一切以 ticker 为唯一键，别名不参与任何匹配
+    alias_of = {h.ticker: h.alias for h in portfolio.holdings if h.alias}
 
     # 清洗：A 股基金按拆分复权并剔除孤立异常报价；利率、汇率、期货不动
     series: dict[str, Series] = {}
@@ -393,11 +395,12 @@ def analyze(
             continue
         cleaned, spikes, splits = clean_series(raw, adjust=is_cny_etf(symbol))
         series[symbol] = cleaned
+        shown = alias_of.get(symbol) or raw.name or symbol
         if spikes:
-            notes.append(f"{raw.name or symbol} 剔除了 {len(spikes)} 根孤立的异常报价")
+            notes.append(f"{shown} 剔除了 {len(spikes)} 根孤立的异常报价")
         if splits:
             days = "、".join(datetime.fromtimestamp(raw.times[i], CN).strftime("%m-%d") for i in splits)
-            notes.append(f"{raw.name or symbol} 按份额拆分做了复权（{days}）")
+            notes.append(f"{shown} 按份额拆分做了复权（{days}）")
 
     # 各市场最新的报价时间，只看股票类标的（期货和汇率几乎全天交易，会污染）
     latest: dict[str, datetime] = {}
@@ -423,6 +426,10 @@ def analyze(
             # 场外基金净值 T+1 确认（QDII 再晚一天），滞后 2 天以内都算正常
             metric.stale = metric.lag_hours > (48 if is_fund_nav else 12)
         metrics[symbol] = metric
+    # 持仓有别名就用别名当显示名（ticker 仍是键）：成员表、备注、瞭望员上下文都读 metric.name
+    for symbol, alias in alias_of.items():
+        if symbol in metrics:
+            metrics[symbol].name = alias
 
     weights = holding_weights(portfolio, metrics)
     states = _direction_states(settings, portfolio, metrics, weights)
