@@ -439,7 +439,7 @@ def render_view(key: str, view) -> str:
 
 def render_plan(plan: DayPlan) -> str:
     parts = [
-        f"**{plan.headline}**",
+        f"> **{plan.headline}**",  # blockquote = 结论提示框（HTML 里琥珀底加粗）
         table(["方向", "如果", "则", "依据"], [[i.target, i.condition, i.then, i.basis or "—"] for i in plan.items]),
     ]
     if plan.watch_tonight:
@@ -449,7 +449,7 @@ def render_plan(plan: DayPlan) -> str:
 
 def render_advice(advice: Advice) -> str:
     parts = [
-        f"**{advice.headline}**",
+        f"> **{advice.headline}**",  # blockquote = 结论提示框（HTML 里琥珀底加粗）
         table(
             ["目标", "动作", "幅度", "依据", "反方观点"],
             [[a.target, ACTION_LABEL[a.action], a.size or "—", a.basis or "—", a.counter_view or "—"] for a in advice.actions],
@@ -486,7 +486,7 @@ class ScoutResult:
 def render_scout(scout: ScoutResult) -> str:
     """瞭望员段落：候选数据表（代码算）+ 模型的定性判断。"""
     output = scout.output
-    parts = [f"**{output.summary}**", "候选池数据（与当前持仓的相关性由代码按 60 日日收益计算）：", "", scout.table, "", "**判断**"]
+    parts = [f"> **{output.summary}**", "候选池数据（与当前持仓的相关性由代码按 60 日日收益计算）：", "", scout.table, "", "**判断**"]
     rows = [[VERDICT_LABEL.get(c.verdict, c.verdict), c.bucket, c.reason] for c in output.comments]
     if rows:
         parts.append(table_rows(["结论", "类别", "理由"], rows))
@@ -504,7 +504,7 @@ def table_rows(headers: list[str], rows: list[list[str]]) -> str:
 
 
 def render_summary(summary: ReviewSummary) -> str:
-    text = f"**{summary.headline}**"
+    text = f"> **{summary.headline}**"  # blockquote = 结论提示框（HTML 里琥珀底加粗）
     if summary.tomorrow:
         text += "\n\n**明天盯**\n\n" + bullets(summary.tomorrow)
     return text

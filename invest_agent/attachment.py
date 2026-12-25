@@ -27,7 +27,7 @@ _MD = MarkdownIt("commonmark").enable("table")
 # 内联样式的兜底原则：QQ 邮箱剥 <style> 和 class 属性，所以关键样式双份都给；
 # 但一次只能给一份 style 属性——双重替换会把第二份的属性值泄漏成可见文本
 #（2026-12-25 playwright 检查发现：所有含长文本列的表格单元格里都夹着 CSS 残片）。
-_WIDE_TD = "border:1px solid #e3e6ec;padding:5px 8px;font-variant-numeric:tabular-nums;white-space:normal;min-width:160px;"
+_WIDE_TD = "border:1px solid #e3e6ec;padding:6px 10px;font-variant-numeric:tabular-nums;white-space:normal;min-width:160px;"
 
 # 字体偏小是为了宽表（成员明细 9 列）在手机上不炸版；边框用浅色不喧宾夺主
 _CSS = """
@@ -37,10 +37,12 @@ body{font-family:-apple-system,'PingFang SC','Microsoft YaHei',sans-serif;color:
 h1{font-size:20px;border-bottom:2px solid #d0d4dc;padding-bottom:8px;margin:0 0 16px;}
 h2{font-size:16px;margin:24px 0 8px;color:#0f2440;border-left:3px solid #2f5b9c;padding-left:8px;}
 p{font-size:13px;line-height:1.7;margin:8px 0;}
+blockquote{margin:12px 0;padding:10px 14px;background:#fff7e0;border-left:4px solid #e6a817;font-size:14px;}
+blockquote p{font-size:inherit;margin:0;}
 hr{border:none;border-top:1px solid #e3e6ec;margin:20px 0 8px;}
 .tblwrap{overflow-x:auto;}  /* 宽表在窄屏/邮件预览里横向滚动，不炸版 */
-table{border-collapse:collapse;font-size:12px;margin:12px 0;max-width:100%;}
-th,td{border:1px solid #e3e6ec;padding:5px 8px;text-align:left;white-space:nowrap;}
+table{border-collapse:collapse;font-size:13px;margin:12px 0;}  /* 不设 max-width：列取自然宽度，超宽交给滚动容器 */
+th,td{border:1px solid #e3e6ec;padding:6px 10px;text-align:left;white-space:nowrap;}
 th{background:#f4f6fa;font-weight:600;}
 td{font-variant-numeric:tabular-nums;}
 td.wide{white-space:normal;min-width:160px;}  /* 长文本列（建议动作、理由）换行显示 */
@@ -114,12 +116,18 @@ def _highlight_tables(body: str) -> str:
     return body
 
 
-# 整段纯加粗的段落（结论行、"驱动因素""今晚关注"这类小节标签）升为小标题样式
+# 整段纯加粗的段落（"驱动因素""今晚关注"这类小节标签）升为小标题样式；
+# 结论行走 blockquote（提示框），不在这里处理
 _SUBHEAD = "color:#0f2440;font-size:14px;margin:14px 0 6px;letter-spacing:.02em;"
 
 
 def _bold_paragraphs_as_subheads(body: str) -> str:
-    return re.sub(r"<p><strong>([^<]+)</strong></p>", rf'<p style="{_SUBHEAD}"><strong>\1</strong></p>', body)
+    def repl(m: re.Match) -> str:
+        if m.group(1):  # blockquote 里的结论行：整体由提示框样式负责，不再套小标题
+            return m.group(0)
+        return f'<p style="{_SUBHEAD}"><strong>{m.group(2)}</strong></p>'
+
+    return re.sub(r"(<blockquote[^>]*>\s*)?<p><strong>([^<]+)</strong></p>", repl, body)
 
 
 def _render_body(markdown_text: str) -> str:
@@ -143,11 +151,13 @@ def _render_body(markdown_text: str) -> str:
     return body
 
 _INLINE = {
-    "table": "border-collapse:collapse;font-size:12px;margin:12px 0;max-width:100%;",
-    "th": "border:1px solid #e3e6ec;padding:5px 8px;background:#f4f6fa;text-align:left;font-weight:600;",
+    "table": "border-collapse:collapse;font-size:13px;margin:12px 0;",
+    "th": "border:1px solid #e3e6ec;padding:6px 10px;background:#f4f6fa;text-align:left;font-weight:600;white-space:nowrap;",
     # wide 类的长文本单元格换成可换行内联样式（QQ 邮箱剥 class 属性后的兜底）
-    "td": "border:1px solid #e3e6ec;padding:5px 8px;font-variant-numeric:tabular-nums;white-space:nowrap;",
+    "td": "border:1px solid #e3e6ec;padding:6px 10px;font-variant-numeric:tabular-nums;white-space:nowrap;",
     "h2": "font-size:16px;margin:24px 0 8px;color:#0f2440;border-left:3px solid #2f5b9c;padding-left:8px;",
+    # 结论提示框（markdown 的 blockquote）：琥珀底 + 左侧强调条，比普通段落醒目
+    "blockquote": "margin:12px 0;padding:10px 14px;background:#fff7e0;border-left:4px solid #e6a817;font-size:14px;",
 }
 
 

@@ -50,10 +50,19 @@ def test_key_cells_are_highlighted():
 
 
 def test_bold_only_paragraph_becomes_subheading():
-    """整段纯加粗（结论行、'驱动因素'这类小节标签）升为小标题；普通段落不动。"""
-    html = render_html("**今天先看半导体**\n\n正文段落。", "测试")
-    assert '<p style="color:#0f2440;font-size:14px' in html and "<strong>今天先看半导体</strong>" in html
+    """整段纯加粗（'驱动因素'这类小节标签）升为小标题；普通段落不动。"""
+    html = render_html("**驱动因素**\n\n正文段落。", "测试")
+    assert '<p style="color:#0f2440;font-size:14px' in html and "<strong>驱动因素</strong>" in html
     assert "<p>正文段落。</p>" in html
+
+
+def test_conclusion_blockquote_is_a_callout():
+    """结论行（markdown blockquote）渲染成提示框：琥珀底、加粗，且不套小标题样式。"""
+    html = render_html("> **2 个方向触发回撤线：半导体、A股算力制造**\n\n正文。", "测试")
+    assert "<blockquote" in html and "background:#fff7e0" in html and "border-left:4px solid #e6a817" in html
+    assert "<strong>2 个方向触发回撤线：半导体、A股算力制造</strong>" in html
+    # blockquote 里的结论行不再被当小节标签处理
+    assert "letter-spacing" not in html.split("</blockquote>")[0]
 
 
 def test_attachment_paths_writes_html_and_keeps_md(settings, portfolio):
