@@ -48,6 +48,7 @@ cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
 常用参数：
 
 - `--no-llm` 只用模板版；`--snapshot 文件` 用已保存的行情重放，不再取数；`--save-snapshot 文件` 保存这次的行情（调试提示词 / 对比改动时用）。
+- `--ignore-deadline`（run 子命令）忽略 14:55 截止时间：过点也照常发邮件、模型用满预算。截止保护是给无人值守的定时任务的；手动补跑时由你判断建议是否还有效（过了 15:00 提交场外申购按次日净值成交）。
 - `invest schedule` 需要机器在运行点开着；笔记本合盖会漏发，可以配合 `caffeinate` 使用。
 
 ### 常驻与开机自启（macOS）

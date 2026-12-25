@@ -201,11 +201,13 @@ class Notifier:
     def __init__(self, settings: Settings):
         self.settings = settings
 
-    def deliver(self, job: Job | None, result: RunResult) -> tuple[Path, SendReport | None]:
+    def deliver(self, job: Job | None, result: RunResult, *, ignore_deadline: bool = False) -> tuple[Path, SendReport | None]:
         """报告落盘 + 按流程配置的通道发送。返回 (报告路径, 邮件结果或 None)。
 
         收盘前建议有硬截止：过了 deadline 还没发出去就跳过邮件、只落盘，
         免得 15:00 后邮件才到，用户照着已经过期的建议操作。
+        ignore_deadline=True 供手动补跑用（invest run --ignore-deadline）：
+        截止保护是给无人值守的定时任务的，人手动触发时由人判断建议是否还有效。
         """
         day = result.payload.get("date")
         path = self.settings.root / "reports" / day / f"{result.job_id}.md"
@@ -214,8 +216,8 @@ class Notifier:
 
         email_report = None
         if job is not None and "email" in job.notify:
-            if job.deadline and result.payload.get("generated_at", "")[11:16] > job.deadline:
-                email_report = SendReport(False, f"已过 {job.deadline} 截止时间，只落盘不发邮件")
+            if job.deadline and not ignore_deadline and result.payload.get("generated_at", "")[11:16] > job.deadline:
+                email_report = SendReport(False, f"已过 {job.deadline} 截止时间，只落盘不发邮件（手动补跑加 --ignore-deadline）")
             else:
                 email_report = send_email(self.settings, result, _rules_digest_for(result), report_md_path=path)
         return path, email_report

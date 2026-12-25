@@ -141,6 +141,22 @@ def test_preclose_email_is_skipped_after_deadline(settings, portfolio):
     assert email_report is not None and "截止时间" in email_report.detail
 
 
+def test_deadline_override_ignores_cutoff(settings, portfolio, monkeypatch):
+    """--ignore-deadline：过点了也尝试发送——截止保护给无人值守任务，手动补跑由人判断。"""
+    from datetime import datetime
+
+    from invest_agent.clock import CN
+
+    for name in ("SMTP_HOST", "SMTP_USER", "SMTP_PASS"):
+        monkeypatch.delenv(name, raising=False)
+    settings.notify.channels["email"].enabled = True
+    job = settings.job("preclose_advice")
+    late = datetime(2026, 12, 24, 14, 58, tzinfo=CN)
+    result = _result(settings, portfolio, now=late)
+    _, email_report = Notifier(settings).deliver(job, result, ignore_deadline=True)
+    assert email_report is not None and "凭据" in email_report.detail  # 尝试过发送，不是被截止拦下
+
+
 def test_preclose_email_sent_before_deadline(settings, portfolio, monkeypatch):
     import asyncio
     from datetime import datetime

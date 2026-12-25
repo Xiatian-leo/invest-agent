@@ -109,10 +109,13 @@ def _run(args, settings: Settings, portfolio: Portfolio) -> int:
     if not ready and not args.no_llm:
         print(f"提示：{status}，这次按模板版运行。\n")
     result = asyncio.run(
-        run_job(args.job, settings, portfolio, snapshot, use_llm=use_llm, model=llm.model_name(settings) if use_llm else None)
+        run_job(
+            args.job, settings, portfolio, snapshot, use_llm=use_llm,
+            model=llm.model_name(settings) if use_llm else None, ignore_deadline=args.ignore_deadline,
+        )
     )
     notifier = Notifier(settings)
-    path, email_report = notifier.deliver(settings.job(args.job), result)
+    path, email_report = notifier.deliver(settings.job(args.job), result, ignore_deadline=args.ignore_deadline)
     print(result.markdown)
     if email_report:
         print(f"\n邮件：{email_report.detail}")
@@ -209,6 +212,7 @@ def main(argv: list[str] | None = None) -> int:
     run = sub.add_parser("run", help="运行一个流程并生成报告")
     run.add_argument("job", help="流程 id：morning_brief / preclose_advice / after_close_review")
     run.add_argument("--no-llm", action="store_true", help="只用模板版，不调用模型")
+    run.add_argument("--ignore-deadline", action="store_true", help="忽略 14:55 截止时间：过点也照常发邮件、模型用满预算（手动补跑用）")
     run.add_argument("--snapshot", type=Path, help="使用已保存的行情快照，不再取数")
     run.add_argument("--save-snapshot", type=Path, help="把这次的行情快照存到这个文件")
     sub.add_parser("schedule", help="按 config.toml 的时间表常驻运行")

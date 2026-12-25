@@ -927,6 +927,7 @@ async def run_job(
     model: str | Model | None = None,
     now: datetime | None = None,
     timeout_s: float = 300.0,
+    ignore_deadline: bool = False,
 ) -> RunResult:
     now = now or now_cn()
     _USAGE.clear()  # 模块级计数器按"每次运行"归零：schedule 常驻进程里多次运行不能互相累计
@@ -942,9 +943,11 @@ async def run_job(
         if "advisor" not in job.experts:
             notes.append(f"流程 {job.name or job_id} 没有配置顾问，结论部分使用模板。")
         try:
-            # 截止时间由 _budget 决定：收盘前建议最晚用到 14:55 前 20 秒，其余流程用 timeout_s
+            # 截止时间由 _budget 决定：收盘前建议最晚用到 14:55 前 20 秒，其余流程用 timeout_s；
+            # 手动补跑（ignore_deadline）不做压缩，模型用满预算
+            budget = timeout_s if ignore_deadline else _budget(job, now, timeout_s)
             views, model_notes = await _run_experts(
-                job, settings, portfolio, an, rules, model, now, monotonic() + _budget(job, now, timeout_s)
+                job, settings, portfolio, an, rules, model, now, monotonic() + budget
             )
             notes.extend(model_notes)
         except Exception as exc:  # 模型环节失败不该让报告发不出去
