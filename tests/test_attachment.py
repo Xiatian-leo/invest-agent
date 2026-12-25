@@ -29,6 +29,33 @@ def test_wide_columns_do_not_leak_style_as_text():
     assert 'white-space:nowrap;">半导体' in html2
 
 
+def test_key_cells_are_highlighted():
+    """重点标出：动作/触发状态/规则级别换色块，涨跌列红涨绿跌，回撤列不染。"""
+    md = (
+        "| 目标 | 动作 |\n| --- | --- |\n| 半导体 | 退出 |\n| 机器人 | 持有 |\n\n"
+        "| 方向 | 当日 | 距60日高点 |\n| --- | --- | --- |\n| 半导体 | +1.02% | -3.21% |\n| 机器人 | -0.50% | -1.00% |\n\n"
+        "| 方向 | 回撤线 |\n| --- | --- |\n| 半导体 | 退出线已触发 |\n| 机器人 | 正常 |\n\n"
+        "| 规则 | 状态 |\n| --- | --- |\n| 仓位区间 | 已触发 |\n| 方向回撤线 | 注意 |\n"
+    )
+    html = render_html(md, "测试")
+    # 动作色块：退出红、持有灰
+    assert "退出</span>" in html and "background:#fdecea" in html
+    assert "持有</span>" in html and "background:#eef1f4" in html
+    # 触发线与规则级别
+    assert "退出线已触发</span>" in html and "已触发</span>" in html and "注意</span>" in html
+    # 涨跌红涨绿跌
+    assert "color:#c02626" in html and "color:#15803d" in html
+    # 回撤列不染色（恒为负，染了只是噪音）
+    assert "-3.21%</td>" in html and "-3.21%</span>" not in html
+
+
+def test_bold_only_paragraph_becomes_subheading():
+    """整段纯加粗（结论行、'驱动因素'这类小节标签）升为小标题；普通段落不动。"""
+    html = render_html("**今天先看半导体**\n\n正文段落。", "测试")
+    assert '<p style="color:#0f2440;font-size:14px' in html and "<strong>今天先看半导体</strong>" in html
+    assert "<p>正文段落。</p>" in html
+
+
 def test_attachment_paths_writes_html_and_keeps_md(settings, portfolio):
     import asyncio
 
