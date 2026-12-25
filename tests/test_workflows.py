@@ -157,3 +157,19 @@ def test_context_block_lists_alias(settings, analysis):
     ])
     text = context_block(settings, portfolio, analysis)
     assert "消费（易方达消费行业，场外基金，方向 半导体）" in text
+
+
+def test_holdings_overview_leads_the_report(settings):
+    """报告最前面是持仓一览：别名 → 方向的映射，按方向分组。"""
+    from invest_agent.config import Account, Holding, Portfolio
+
+    portfolio = Portfolio(account=Account(invested_ratio=0.8), holdings=[
+        Holding(ticker="110022", name="易方达消费行业", alias="消费", direction="semiconductor", type="otc"),
+        Holding(ticker="161725", name="招商中证白酒", alias="白酒", direction="a_share_compute", type="otc"),
+    ])
+    result = _run(settings, portfolio, fake_snapshot(settings, portfolio), "preclose_advice", use_llm=False)
+    assert result.markdown.index("持仓一览") < result.markdown.index("A 股与港股盘面")  # 在最前面
+    assert "消费（易方达消费行业）" in result.markdown and "| 半导体 |" in result.markdown
+    assert "白酒（招商中证白酒）" in result.markdown and "| A股算力制造 |" in result.markdown
+    # 按方向分组排序：A股算力制造 在 半导体 之前
+    assert result.markdown.index("白酒（招商中证白酒）") < result.markdown.index("消费（易方达消费行业）")

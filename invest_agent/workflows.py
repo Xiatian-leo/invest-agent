@@ -257,6 +257,24 @@ def context_block(settings: Settings, portfolio: Portfolio, an: Analysis) -> str
     return "\n".join(lines)
 
 
+def holdings_overview(portfolio: Portfolio | None, settings: Settings) -> str:
+    """报告开头的持仓一览：每只基金属于哪个方向（别名在前、全名括注，按方向分组排序）。
+
+    没录持仓时返回空——此时方向按代理标的分析，看方向状态表即可。
+    """
+    if not portfolio or not portfolio.holdings:
+        return ""
+    rows = []
+    for holding in portfolio.holdings:
+        direction = settings.direction(holding.direction)
+        label = direction.name if direction else (holding.direction or "未归类")
+        short = holding.alias or holding.name or holding.ticker
+        full = f"{short}（{holding.name}）" if holding.alias and holding.name else short
+        rows.append([full, label])
+    rows.sort(key=lambda row: (row[1], row[0]))  # 按方向分组，同方向内按名称
+    return h2("持仓一览", table(["基金", "方向"], rows))
+
+
 def compare_section(settings: Settings, an: Analysis, now: datetime) -> str:
     """今天的早盘计划、收盘前建议 vs. 现在的实际走势。盘后补跑的记录要标出来，否则会高估计划的有效性。"""
     day = now.strftime("%Y-%m-%d")
@@ -827,6 +845,9 @@ def _assemble(
     advisor = views.get("advisor")
     version = _version_label(views, llm_used)
     body: list[str] = []
+    overview = holdings_overview(portfolio, settings)
+    if overview:
+        body.append(overview)  # 持仓一览放在报告最前面：每只基金属于哪个方向
     dca_items: list = []  # 收盘前建议里的今日定投（其他流程为空）
     if job_id == "morning_brief":
         plan = advisor if isinstance(advisor, DayPlan) else DayPlan(
