@@ -14,7 +14,7 @@
 cd invest-agent
 python3 -m venv .venv            # 如果还没有
 .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest -q     # 应看到 64 passed
+.venv/bin/python -m pytest -q     # 应看到 74 passed
 ```
 
 **没有 API key 也能学完绝大部分内容**：模板版流程（`--no-llm`）、离线测试、代码阅读都不需要模型。涉及真实模型调用的实验都标注了 🔑。

@@ -1,29 +1,99 @@
 # invest_agent
 
+[![tests](https://github.com/Xiatian-leo/invest-agent/actions/workflows/tests.yml/badge.svg?branch=dev)](https://github.com/Xiatian-leo/invest-agent/actions/workflows/tests.yml)
+
 个人投资咨询 agent：只给辅助建议，不对接券商、不自动下单。
 
 一条链路：**行情快照 → 风控规则引擎（代码） → 专家团队（OpenAI Agents SDK） → 报告落盘**。
 数字全部由代码算，模型只负责解读和综合；模型环节失败时自动回退到模板版。
 
-## 现在能做什么
+想把本项目当作 OpenAI Agents SDK 的实战教材来读？[`tutorial/`](tutorial/README.md) 里有入门 / 进阶 / 高阶的完整教程和一份[项目评测报告](tutorial/00-项目评测报告.md)。
+
+## 功能一览
 
 | 功能 | 状态 |
 | --- | --- |
 | 早盘简报（隔夜美股 + 今日条件计划） | 可用，模板版和模型版都用真实行情跑通 |
-| 收盘前建议（盘面 + 触发表 + 操作建议） | 可用，模板版和模型版都用真实行情跑通 |
+| 收盘前建议（盘面 + 触发表 + 操作建议 + 今日定投） | 可用，模板版和模型版都用真实行情跑通 |
 | 盘后复盘（对照当天更早的计划和建议） | 可用，模板版和模型版都用真实行情跑通 |
 | 风控规则：仓位区间、进攻型上限、组合回撤阶梯、大盘状态、方向回撤线（按大盘状态区别对待；防御型豁免）、追涨拦截、回补信号、方向仓位上限、轮换冷却、场外基金 7 天赎回费、行情新鲜度、规则冲突提示 | 可用 |
+| 定投计划：fixed 固定金额 / smart 涨跌幅模式（低于成本多投、高于成本少投），与风控冲突时双向提示 | 可用 |
 | A 股 ETF 份额拆分复权、孤立异常报价剔除 | 可用 |
 | 方向（暴露桶）由持仓驱动：只分析有持仓的方向，零持仓方向静音为轮换候选，买入自动激活 | 可用 |
 | 模型版（海外 / 盘面 / 热点 / 趋势 / 风控 / 复盘官 + 顾问） | 已用智谱 glm-5.4（Responses API）实测跑通 |
-| 按时间表常驻运行 `invest schedule` | 可用，只认周一到周五 |
-| 交互问答 `invest chat` | 已实现，没有用真实模型跑过 |
-| 邮件推送（结论先行 + 简版数据 + 完整报告 HTML/MD 附件） | 已实测发送成功 |
 | 瞭望员（scout）：每 5 个交易日扫描持仓外候选池（动量/回撤/与持仓相关性），防止过度集中 | 可用，已实测跑通 |
+| 按时间表常驻运行 `invest schedule` | 可用，只认周一到周五 |
+| 邮件推送（结论先行 + 简版数据 + 完整报告 HTML/MD 附件） | 已实测发送成功 |
+| 交互问答 `invest chat` | 已实现，没有用真实模型跑过 |
 | 手机推送 | 按约定暂不实现 |
-| 盘中预警 | 暂未实现 |
+| 盘中预警 | 暂未实现（config 里留了占位） |
 
-方向（暴露桶）说明（2026-12-25 改为持仓驱动）：
+## 快速开始
+
+```bash
+git clone https://github.com/Xiatian-leo/invest-agent.git && cd invest-agent
+python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"
+cp config.example.toml config.toml        # 可选：不复制也能跑（自动用示例配置）
+cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
+.venv/bin/invest check                    # 自检：配置、持仓、模型、行情
+.venv/bin/invest run preclose_advice      # 收盘前建议（不填 key 就是模板版）
+.venv/bin/invest run morning_brief        # 早盘简报
+.venv/bin/invest run after_close_review   # 盘后复盘
+.venv/bin/invest schedule                 # 按 config.toml 的时间表常驻运行
+.venv/bin/python -m pytest -q             # 74 个离线测试
+```
+
+报告在 `reports/日期/流程.md`，每次运行的结构化结果在 `journal/`。
+
+常用参数：
+
+- `--no-llm` 只用模板版；`--snapshot 文件` 用已保存的行情重放，不再取数；`--save-snapshot 文件` 保存这次的行情（调试提示词 / 对比改动时用）。
+- `invest schedule` 需要机器在运行点开着；笔记本合盖会漏发，可以配合 `caffeinate` 使用。
+
+## 工作原理
+
+```
+Yahoo/天天基金 ──▶ market/  取数 · 清洗 · 复权 · 指标 ──┐
+                                                        │  确定性代码（可信的骨架）
+                   rules.py 13 条风控规则 → 触发表 ──────┤
+                   scout.py  候选池扫描 · 相关性 ─────────┘
+                                │ 数字算好后打包进提示词
+                                ▼
+                   专家 Agent × N（结构化输出，无工具，单轮）─ LLM 环节（解读）
+                   顾问 Agent（综合）· 复盘官（对照今早计划）
+                                │ Pydantic 对象
+                                ▼
+                   输出治理：实体对齐丢弃 → 接地校验 → 规则触发的代码补位
+                                ▼
+                   报告落盘 reports/ · 决策日志 journal/ · 邮件（截止时间控制）
+```
+
+```
+config.example.toml     方向、风控规则、专家、流程时间表、推送、模型（脱敏模板）
+portfolio.example.toml  持仓和交易记录（脱敏模板）
+config.toml             你的实际配置（不进 git）
+portfolio.toml          你的实际持仓（不进 git）
+invest_agent/
+  cli.py                命令行：check / run / schedule / chat / mail
+  llm.py                SDK 全局配置（tracing、第三方接口、协议切换）
+  workflows.py          三个流程的编排、降级、输出校验、报告组装
+  experts.py            专家 Agent、结构化输出模型、提示词
+  rules.py              风控规则引擎（纯代码）
+  dca.py                定投计划建议（纯代码）
+  scout.py              瞭望员：候选池扫描与相关性
+  chat.py               交互问答（顾问 + 分析师 as_tool）
+  notify.py             邮件投递：结论先行、截止时间控制
+  attachment.py         markdown → HTML 附件
+  journal.py            决策日志读写（复盘对照的数据来源）
+  market/               取数（yahoo）、场外净值（funds）、清洗（clean）、指标（metrics）、快照（snapshot）
+tutorial/               三级学习教材 + 项目评测报告
+tests/                  74 个离线测试：Scripted 模型替身，不联网、不调真实模型
+.github/workflows/      CI：push / PR 时跑全部测试（Python 3.11–3.13）
+```
+
+## 设计决策
+
+### 方向（暴露桶）由持仓驱动
 
 - **分析哪些方向由 portfolio.toml 决定**：每只持仓的 `direction` 字段指向 config.toml 里的方向，有持仓的方向自动纳入日常分析（`status` 无关）；零持仓的方向不分析、不取数，只在报告备注里点名。
 - **买入即激活**：想参与某个轮换候选（如人形机器人），买入对应基金并把它录进 portfolio.toml 即可，不用回 config.toml 改 status。持仓指向未定义的方向会在备注和 `invest check` 里明确提示。
@@ -31,69 +101,42 @@
 - **防御型豁免**：保守型基金是压舱石，不适用回撤线 / 追涨拦截 / 回补信号，破了线只提示不给减仓动作，否则会出现"黄金 -15% 建议减半"这类自相矛盾的建议。防御型下限也不作要求（`defensive_floor = 0`，整条规则不启用；想恢复随时填个数）。
 - **场外基金净值口径**：净值 T+1 确认（QDII 再晚一天），所以收盘前建议里方向 / 成员的"当日"列是最近一个净值日的涨跌，标注为"（净值 MM-DD）"；不是当天的实时涨跌。
 
-瞭望员说明（2026-12-24 加）：
-
-- 候选池在 `config.toml [scout]`：红利低波、银行、医药×3、消费、农业、家电、通信、医疗健康、白银、油气、中概互联，全部为场外基金（与你的持仓同口径），可自行增删。
-- 与当前持仓的相关性由代码按 60 日日收益计算（相关 ≥ 0.70 标"重叠"，不算分散）；候选池的对照基准就是你的实际持仓（逐只比较，取绝对值最高的报告）。LLM 只做逐类别的定性判断，且类别名必须照抄表格，对不上的会被丢弃。
-- 挂在盘后复盘里、每 5 个交易日跑一次（从 `journal/` 的 `scout_ran` 标记数交易日）；模型判断失败时数据表仍会给出（纯代码）。实测会发现两类结果：与持仓相关性 +0.9 以上的"伪分散"（同一条驱动，不算新方向），以及真正低相关、值得进轮换候选的类别。
-
-邮件行为说明：
-
-- 正文比整份报告短，结构固定为"结论（操作建议/计划/明天盯）→ 数据与论证（方向状态、规则检查、备注）"；主题直接写结论，手机通知栏上就能看到。
-- 完整报告始终落盘 `reports/`；邮件发送失败只会在输出里报原因，不影响落盘。
-- 收盘前建议有硬截止：过了 `deadline`（14:55）还没发出去就跳过邮件、只落盘，避免 15:00 后才到的过期建议。
-- 测试命令：`invest mail --snapshot data/snapshot.json --dry-run` 只打印正文；去掉 `--dry-run` 真实发送（需要 `.env` 里的 SMTP 凭据）。
-
-模型版的行为说明：
-
-- 数字全部由代码算，模型只解读。输出做了接地校验：提到不存在的方向、标的会被丢弃并在备注里说明；触发了减半线/退出线的方向，模型漏了也会被代码按规则补上。
-- 模型环节按阶段降级：分析师跑完的结果保留，超时或失败的环节回退模板，报告头会标注"模型版（结论为模板）"。
-- 实测耗时（glm-5.4）：收盘前建议约 2.5 分钟，早盘简报约 3 分钟，盘后复盘约 3.5 分钟。默认模型预算 300 秒；收盘前建议受 14:55 截止时间约束。
-- 各位专家的原始结构化输出记录在 `journal/` 的每次运行文件里，便于回查。
-
-大盘状态与"区别对待同样的涨跌"（2026-12-24 定）：
+### 大盘状态与"区别对待同样的涨跌"
 
 - **合成**：沪深300ETF 趋势、中证1000ETF 趋势各一票，跟踪标的中站在 20 日线上的比例（≥60% 计 +1、≤40% 计 -1）一票；得分 ≥2 强势、≤-2 弱势、其余中性。**量能不参与**：Yahoo 的 A 股成交量不可靠（实测），真量能/涨跌家数/资金流向要接 akshare 或 Tushare，是已知的欠账。
 - **作用**：弱势市对回撤线的动作更紧（复核→尽快复核并准备减仓、减半→当日执行第一批），对贴着高点的强势方向执行最严的追涨拦截（不追加）；强势市对回踩更容忍（复核→倾向持有观察），高位区放宽为"分批小额"。大盘状态也写进专家上下文，让模型的解读与规则同一口径。
 - **追涨拦截**：方向距 60 日高点 5% 以内且 20 日涨幅 ≥10% 即标记高位区，持有不动、不加仓。历史上机器人ETF在同样的"贴顶"位置买入，20 日胜率约一半、最差样本 -20%（近一年 17 个样本）。
-- **分批退出与回补**：退出线 -20%（2026-12-24 从 -25% 收紧，改回只改 `trailing_exit` 一行）触发后先减一半，余下 3 个交易日内收盘未收回复核线才清仓；曾深破退出线又收复复核线的方向会给出回补信号。
+- **分批退出与回补**：退出线 -20% 触发后先减一半，余下 3 个交易日内收盘未收回复核线才清仓；曾深破退出线又收复复核线的方向会给出回补信号。
 
-## 快速开始
+### 瞭望员
 
-```bash
-cd invest-agent
-python3 -m venv .venv && .venv/bin/pip install -e ".[dev]"   # 首次需要
-cp config.example.toml config.toml     # 可选：不复制也能跑（自动用示例配置）
-cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
-.venv/bin/invest check                 # 自检：配置、持仓、模型、行情
-.venv/bin/invest run preclose_advice   # 收盘前建议（不填 key 就是模板版）
-.venv/bin/invest run morning_brief     # 早盘简报
-.venv/bin/invest run after_close_review
-.venv/bin/invest schedule              # 按 config.toml 的时间表常驻运行
-```
+- 候选池在 `config.toml [scout]`：红利低波、银行、医药×3、消费、农业、家电、通信、医疗健康、白银、油气、中概互联，全部为场外基金（与持仓同口径），可自行增删。
+- 与当前持仓的相关性由代码按 60 日日收益计算（相关 ≥ 0.70 标"重叠"，不算分散）；候选池的对照基准就是实际持仓（逐只比较，取绝对值最高的报告）。LLM 只做逐类别的定性判断，且类别名必须照抄表格，对不上的会被丢弃。
+- 挂在盘后复盘里、每 5 个交易日跑一次（从 `journal/` 的 `scout_ran` 标记数交易日）；模型判断失败时数据表仍会给出（纯代码）。实测会发现两类结果：与持仓相关性 +0.9 以上的"伪分散"（同一条驱动，不算新方向），以及真正低相关、值得进轮换候选的类别。
 
-报告在 `reports/日期/流程.md`，每次运行的结构化结果在 `journal/`。
+### 模型版的行为与输出治理
 
-换机器重建环境：
+- 数字全部由代码算，模型只解读。输出做了接地校验：提到不存在的方向、标的会被丢弃并在备注里说明；触发了减半线/退出线的方向，模型漏了也会被代码按规则补上——**风控的否决权在代码手里**。
+- 模型环节按阶段降级：分析师跑完的结果保留，超时或失败的环节回退模板，报告头会标注"模型版（结论为模板）"。
+- 实测耗时（glm-5.4）：收盘前建议约 2.5 分钟，早盘简报约 3 分钟，盘后复盘约 3.5 分钟。默认模型预算 300 秒；收盘前建议受 14:55 截止时间约束。token 用量记录进 `journal`（`model_usage` 字段）。
+- 各位专家的原始结构化输出记录在 `journal/` 的每次运行文件里，便于回查。
 
-```bash
-python3 -m venv .venv
-.venv/bin/pip install -e ".[dev]"
-```
+### 邮件行为
 
-常用参数：
+- 正文比整份报告短，结构固定为"结论（操作建议/计划/明天盯）→ 数据与论证（方向状态、规则检查、备注）"；主题直接写结论，手机通知栏上就能看到。
+- 完整报告始终落盘 `reports/`；邮件发送失败只会在输出里报原因，不影响落盘。
+- 收盘前建议有硬截止：过了 `deadline`（14:55）还没发出去就跳过邮件、只落盘，避免 15:00 后才到的过期建议。
 
-- `--no-llm` 只用模板版；`--snapshot 文件` 用已保存的行情，不再取数；`--save-snapshot 文件` 保存这次的行情。
-- `invest schedule` 需要机器在运行点开着；笔记本合盖会漏发，可以配合 `caffeinate` 使用。
+## 配置
 
-## 模型和密钥
+### 模型和密钥
 
 - **模型名**：`config.toml` 的 `[llm]`。`model` 填模型名；用第三方兼容接口时再填 `base_url`。
 - **接口协议**：`api` 默认 `responses`（SDK 的默认，服务商支持时官方也推荐）；服务商只有 `/chat/completions` 时改成 `chat_completions`。智谱 `https://open.bigmodel.cn/api/v1` 两种都支持。
 - **密钥**：项目根目录的 `.env`（参考 `.env.example`，已在 `.gitignore` 里）。OpenAI 用 `OPENAI_API_KEY`；第三方接口用 `LLM_API_KEY`。
 - 没配密钥时自动按模板版运行，不会报错。`invest check` 会做一次最短的连通性调用并直接报出真实错误。
 
-## 邮件推送
+### 邮件推送
 
 发件/收件地址在 `config.toml` 的 `[notify.channels.email]`（示例配置里是占位符，换成自己的）。发送凭据在 `.env`：
 
@@ -106,28 +149,28 @@ SMTP_PASS=<授权码>
 
 实测过网络后定下来的两点：
 
-- **Gmail 的 SMTP（587/465）在这台机器上直连不通**（2026-12-24 探测）。所以实际发送走 QQ 邮箱：把 `from` 改成你的 QQ 邮箱、`SMTP_HOST=smtp.qq.com`、`SMTP_PORT=465`、`SMTP_PASS` 填 QQ 邮箱设置里生成的**授权码**（不是 QQ 密码）。QQ 邮箱两个端口都连通。
+- 国内网络下 **Gmail 的 SMTP（587/465）常常直连不通**。QQ 邮箱是稳妥选择：`from` 填你的 QQ 邮箱、`SMTP_HOST=smtp.qq.com`、`SMTP_PORT=465`、`SMTP_PASS` 填 QQ 邮箱设置里生成的**授权码**（不是 QQ 密码）。QQ 邮箱两个端口都连通。
 - 想继续用 Gmail 发也可以（代理环境下 587 可能通）：开启两步验证后生成 16 位应用专用密码；代码不用改，只换 `.env` 和 `from`。
 
-验证：`invest mail --snapshot data/snapshot.json --dry-run` 打印正文；去掉 `--dry-run` 真实发送。`enabled = false` 时流程不发送，只有 `invest mail` 和把 `enabled` 改成 `true` 后的定时任务会发。
+验证：先跑一次任意流程生成报告，再 `invest mail --dry-run` 打印正文；去掉 `--dry-run` 真实发送（`invest mail` 测试命令不受 `enabled` 开关限制）。
 
-## 持仓
+### 持仓
 
 在 `portfolio.toml` 里录入，每只一段：
 
 ```toml
 [[holdings]]
-ticker = "512480.SS"          # Yahoo 格式：A 股 600000.SS / 159995.SZ，港股 0981.HK，美股 SMH
+ticker = "512480.SS"          # Yahoo 格式：A 股 600000.SS / 159995.SZ，港股 0981.HK，美股 SMH；场外基金写 6 位代码
 name = "半导体ETF"
 direction = "semiconductor"   # 对应 config.toml 里的方向 id
 type = "etf"                  # etf = 场内，otc = 场外
-weight = 0.30                 # 占总资产的比例；也可以改填 shares 和总资产，让它自己算
+weight = 0.30                 # 占总资产的比例；也可以改填 shares 和 total_equity，让它自己算
 purchase_date = 2026-12-20
 ```
 
 没录持仓时，各方向按代理标的（`config.toml` 里 `proxies`）分析，仓位类规则只给提示。
 
-## 定投计划
+### 定投计划
 
 每只持仓的 `[holdings.dca]` 记录定投：`fixed` 固定金额 / `smart` 涨跌幅模式（低于成本多投、高于成本少投，每偏离成本 1% 调 0.1 倍，0.5–2 倍封顶）。`smart` 需要 `cost`（摊薄成本单价，基金 App 持仓页抄录）。
 
@@ -135,22 +178,6 @@ purchase_date = 2026-12-20
 - 收盘前建议报告里有「今日定投」表：每只的建议金额、净值 vs 成本、合计与可用现金对照；邮件正文同步带一行一条的简版。
 - 定投计划与风控规则打架时（该方向触发减半/退出线）会明确标出"继续定投与风控建议相反，由你定"——定投是长期计划，规则是当下状态，两边都亮，不互相取消。
 - 净值按 T+1 口径（QDII 再晚一天），smart 的"高低"判断基于最新可得净值。
-
-## 目录
-
-```
-config.example.toml    方向、风控规则、专家、流程时间表、推送、模型（脱敏模板）
-portfolio.example.toml 持仓和交易记录（脱敏模板）
-config.toml            你的实际配置（不进 git）
-portfolio.toml         你的实际持仓（不进 git）
-invest_agent/
-  cli.py               命令行
-  workflows.py         三个流程的编排
-  rules.py             风控规则引擎
-  experts.py           专家 Agent 和结构化输出
-  market/              取数（yahoo）、清洗（clean）、指标（metrics）、快照（snapshot）
-tests/                 离线测试：用脚本模型替身，不联网、不调用真实模型
-```
 
 ## 数据来源和已知限制
 
@@ -167,15 +194,17 @@ tests/                 离线测试：用脚本模型替身，不联网、不调
 
 风控数值目前都是建议初始值（`risk_policy.status = "draft"`），确认后改成 `confirmed`。
 
-## 测试
+## 测试与 CI
 
 ```bash
-.venv/bin/python -m pytest
+.venv/bin/python -m pytest    # 74 个测试，约 6 秒，完全离线
 ```
+
+测试套件不联网、不调真实模型：模型用 `Scripted` 替身（按提示词里的【角色】标记路由预设回答），净值接口打离线补丁——所以"模型输出不合格怎么办"这类降级路径也能反复验证。GitHub Actions 在每次 push / PR 时跑全部测试（Python 3.11–3.13 矩阵）。
 
 ## 学习教程
 
-想把本项目当作 OpenAI Agents SDK 的实战教材来读：[`tutorial/`](tutorial/README.md) 里有按入门 / 进阶 / 高阶组织的完整教程（代码导读 + 动手实验 + 毕业设计），以及一份[项目评测报告](tutorial/00-项目评测报告.md)——先读它，知道这个项目好在哪、欠什么，学习时才有焦点。
+[`tutorial/`](tutorial/README.md) 按入门 / 进阶 / 高阶组织：L1 讲最小 Agent 和结构化输出，L2 讲多智能体编排与输出治理（全项目精华），L3 讲记忆闭环、可靠性与数据工程，附毕业设计。先读[项目评测报告](tutorial/00-项目评测报告.md)，知道这个项目好在哪、欠什么，学习时才有焦点。
 
 ## License
 
