@@ -50,6 +50,19 @@ cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
 - `--no-llm` 只用模板版；`--snapshot 文件` 用已保存的行情重放，不再取数；`--save-snapshot 文件` 保存这次的行情（调试提示词 / 对比改动时用）。
 - `invest schedule` 需要机器在运行点开着；笔记本合盖会漏发，可以配合 `caffeinate` 使用。
 
+### 常驻与开机自启（macOS）
+
+`invest schedule` 是进程内调度，进程活着才会到点触发。要无人值守，用起停脚本把它注册成 LaunchAgent：
+
+```bash
+scripts/schedule-service.sh start    # 立即运行 + 注册开机自启；崩溃自动拉起
+scripts/schedule-service.sh stop     # 停止并取消自启——下次开机不再跟随，直到再次 start
+scripts/schedule-service.sh status   # 查看注册与运行状态
+scripts/schedule-service.sh log      # 跟踪输出（日志在 ~/Library/Logs/invest-agent/schedule.log）
+```
+
+注意两点：服务运行期间别再手动跑 `invest schedule`（会双实例、发两份报告）；项目放在**外置盘**时，launchd 后台进程默认被 macOS 隐私保护拦住读不了盘——需在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里添加 `.venv/bin/python` 指向的真实解释器（`readlink -f .venv/bin/python` 可查），否则服务会卡在启动阶段。
+
 ## 工作原理
 
 ```
