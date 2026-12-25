@@ -170,6 +170,6 @@ def test_holdings_overview_leads_the_report(settings):
     result = _run(settings, portfolio, fake_snapshot(settings, portfolio), "preclose_advice", use_llm=False)
     assert result.markdown.index("持仓一览") < result.markdown.index("A 股与港股盘面")  # 在最前面
     assert "消费（易方达消费行业）" in result.markdown and "| 半导体 |" in result.markdown
-    assert "白酒（招商中证白酒）" in result.markdown and "| A股算力制造 |" in result.markdown
-    # 按方向分组排序：A股算力制造 在 半导体 之前
+    assert "白酒（招商中证白酒）" in result.markdown and "| A股算力 |" in result.markdown
+    # 按方向分组排序：A股算力 在 半导体 之前
     assert result.markdown.index("白酒（招商中证白酒）") < result.markdown.index("消费（易方达消费行业）")

@@ -88,7 +88,8 @@ def test_portfolio_drawdown_scales_by_invested_ratio():
 def test_analysis_states_and_sessions(analysis):
     states = {s.direction.id: s for s in analysis.states}
     # 没录持仓 → 按 tracked（active + watchlist）的代理标的分析；defensive_funds 没有代理数据不出现
-    assert set(states) == {"semiconductor", "humanoid_robotics", "a_share_compute", "overseas_tech"}
+    # 2026-12-25 二次拆分后：先进制造（有代理标的）单独成桶；电力无代理、无持仓，不进 states
+    assert set(states) == {"semiconductor", "humanoid_robotics", "a_share_compute", "adv_manufacturing", "overseas_tech"}
     assert states["semiconductor"].trigger == "exit"
     assert states["humanoid_robotics"].trigger == "ok"
     assert all(s.basis == "代理标的" for s in states.values())

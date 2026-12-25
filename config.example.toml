@@ -51,20 +51,52 @@ US = ["SMH", "^SOX"]                             # VanEck 半导体ETF / 费城�
 
 [[directions]]
 id = "a_share_compute"
-name = "A股算力制造"
+name = "A股算力"
 style = "offensive"
 status = "active"
 markets = ["CN"]
-risk_factors = ["tech_growth", "manufacturing_cycle"]
-max_weight = 0.40
+risk_factors = ["tech_growth", "export_chain"]
+max_weight = 0.30
 watchpoints = [
   "国内 AI 资本开支与算力服务器、光模块订单",
-  "先进制造与机器人产业链的量产落地",
-  "电力需求与电价（算力的基础设施）",
+  "云厂商资本开支指引与国产算力芯片份额",
 ]
-notes = "示例：先进制造 + 电力 + 数字经济的场外基金都归这个桶——都是 A 股算力与制造暴露。"
+notes = "数字经济主题：光模块、服务器、IDC、软件。驱动相同的基金才进一个桶——混桶会稀释真实回撤。"
 [directions.proxies]
-CN = ["515880.SS", "512720.SS", "562500.SS"]   # 通信ETF（光模块）/ 计算机ETF / 机器人ETF（先进制造）
+CN = ["515880.SS", "512720.SS"]   # 通信ETF（光模块）/ 计算机ETF
+
+[[directions]]
+id = "adv_manufacturing"
+name = "先进制造"
+style = "offensive"
+status = "active"
+markets = ["CN"]
+risk_factors = ["tech_growth", "manufacturing_cycle", "theme_sentiment"]
+max_weight = 0.30
+watchpoints = [
+  "人形机器人整机厂的量产节点与真实订单",
+  "减速器、丝杠、电机等核心零部件的定点进展",
+  "制造业资本开支与 PMI 景气度",
+]
+notes = "先进制造主题：机器人产业链、高端装备。与人形机器人（watchlist）高度相邻，口径更宽。"
+[directions.proxies]
+CN = ["562500.SS", "159770.SZ"]   # 机器人ETF（华夏 / 天弘）
+
+[[directions]]
+id = "power_utilities"
+name = "电力"
+style = "offensive"
+status = "active"
+markets = ["CN"]
+risk_factors = ["manufacturing_cycle", "rates"]
+max_weight = 0.10
+watchpoints = [
+  "全社会用电量与电价（含 AI 数据中心新增需求）",
+  "来水、煤价等发电成本变化",
+]
+notes = "全指电力：算力基础设施叙事 + 公用事业属性，波动远小于算力/制造，单独成桶。"
+[directions.proxies]
+# 持仓本身就是指数联接基金，无持仓时本方向暂不用代理标的
 
 [[directions]]
 id = "overseas_tech"
