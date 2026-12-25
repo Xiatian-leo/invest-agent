@@ -13,3 +13,6 @@ data/
 # 个人配置（含持仓、邮箱）：仓库里放的是 *.example.toml 脱敏模板
 config.toml
 portfolio.toml
+
+# OMC 会话运行时状态（notepad/plans/handoffs），不入库
+.omc/
