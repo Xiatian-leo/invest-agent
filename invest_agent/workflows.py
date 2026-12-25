@@ -312,15 +312,33 @@ def related_flows(an: Analysis, flows) -> list[str]:
     return out
 
 
-def plain_section(an: Analysis, rules: list[RuleResult], settings: Settings, flows, turnover) -> str:
-    """报告最前面的白话版：市场 → 资金 → 你的方向 → 按纪律要做的事 → 小词典。
+OVERNIGHT_KEY = ["^GSPC", "^IXIC", "^SOX"]  # 标普 / 纳指 / 费城半导体：与持仓最相关的三个
 
-    flows 是 (流入榜, 流出榜) 或 None；turnover 是 flow.Turnover 或 None。
-    全部缺也在所不辞——持仓和词典两段纯本地数据，始终能出。
+
+def overnight_line(an: Analysis) -> str:
+    """早盘白话版的隔夜句：三个指数一句话。SOX 与 A 股半导体方向的联动最直接。"""
+    parts = []
+    for symbol in OVERNIGHT_KEY:
+        metric = an.metrics.get(symbol)
+        if metric and metric.chg1 is not None:
+            parts.append(f"{_display(metric)} {pct(metric.chg1)}")
+    return "、".join(parts)
+
+
+def plain_section(an: Analysis, rules: list[RuleResult], settings: Settings, flows, turnover, job_id: str = "after_close_review") -> str:
+    """报告最前面的白话版：三个流程各输出自己该关注的内容。
+
+    早盘 = 隔夜美股 + 方向 + 纪律动作 + 词典；收盘前 / 盘后 = 市场量能 + 资金流向
+    + 方向 + 纪律动作 + 词典。flows 是 (流入榜, 流出榜) 或 None；turnover 是
+    flow.Turnover 或 None——缺哪段跳哪段，持仓和词典两段纯本地数据，始终能出。
     """
     from .market.flow import fmt_amount
 
     lines: list[str] = []
+    if job_id == "morning_brief":
+        overnight = overnight_line(an)
+        if overnight:
+            lines.append(f"**隔夜美股**：{overnight}。其中费城半导体（SOX）和你的半导体方向关系最直接。")
     market_bits = []
     if an.regime:
         market_bits.append(f"大盘{an.regime.regime}：{REGIME_PLAIN.get(an.regime.regime, an.regime.regime)}")
@@ -934,9 +952,9 @@ def _assemble(
     advisor = views.get("advisor")
     version = _version_label(views, llm_used)
     body: list[str] = []
-    # 白话版放最前面：先看人话，再看术语。三个流程都出——早盘简报没有量能/资金数据
-    # （run_job 只在收盘前/盘后拉），plain_section 数据缺哪段跳哪段，自然剩方向人话+词典
-    body.append(plain_section(an, rules, settings, flows, turnover))
+    # 白话版放最前面：先看人话，再看术语。三个流程各输出自己该关注的内容
+    # （早盘是隔夜+方向，收盘前/盘后是量能+资金+方向），不是同一模板缺哪段少哪段
+    body.append(plain_section(an, rules, settings, flows, turnover, job_id))
     overview = holdings_overview(portfolio, settings)
     if overview:
         body.append(overview)  # 持仓一览放在白话版之后：每只基金属于哪个方向

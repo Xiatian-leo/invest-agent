@@ -112,6 +112,12 @@ def test_plain_section_survives_no_data(analysis, settings):
     assert "两市成交" not in text and "资金正在" not in text  # 缺数据就跳段，不硬编
 
 
+def test_plain_section_morning_focus(analysis, settings):
+    text = plain_section(analysis, [], settings, None, None, job_id="morning_brief")
+    assert "隔夜美股" in text and "小词典" in text  # 早盘的关注集：隔夜 + 方向 + 词典
+    assert "两市成交" not in text  # 早盘本来就不关注盘中量能/资金，不是缺数据
+
+
 def test_related_flows_matches_direction(analysis, settings):
     # analysis 的 states 是代理口径：semiconductor / a_share_compute 等在列，power_utilities 不在
     flows = ([flow.SectorFlow("稀土", 1.0, 1e9)], [flow.SectorFlow("半导体", -4.6, -4.8e9), flow.SectorFlow("通信设备", -4.4, -4.5e9)])
