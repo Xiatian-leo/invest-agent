@@ -1,2 +1,0 @@
-# invest-agent
-invest-agent
