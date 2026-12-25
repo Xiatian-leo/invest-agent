@@ -1,0 +1,26 @@
+name: tests
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install
+        run: pip install -e ".[dev]"
+      - name: Run offline test suite
+        run: python -m pytest -q
+        env:
+          # 测试套件完全离线：模型用 Scripted 替身，净值接口打补丁，不碰任何真实密钥
+          INVEST_TRACING: "0"
