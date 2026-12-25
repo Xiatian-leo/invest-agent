@@ -45,6 +45,15 @@ def _offline_nav(monkeypatch):
     monkeypatch.setattr(funds, "_fetch_history", fake_fetch)
 
 
+@pytest.fixture(autouse=True)
+def _offline_flow(monkeypatch):
+    """离线保证：板块资金 / 量能接口打不通，白话版跳过这两段（容错路径本身就在测）。"""
+    from invest_agent.market import flow
+
+    monkeypatch.setattr(flow, "fetch_sector_flows", lambda *a, **k: None)
+    monkeypatch.setattr(flow, "market_turnover", lambda *a, **k: None)
+
+
 # ---------- 离线模型 ----------
 
 

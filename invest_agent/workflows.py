@@ -275,6 +275,93 @@ def holdings_overview(portfolio: Portfolio | None, settings: Settings) -> str:
     return h2("持仓一览", table(["基金", "方向"], rows))
 
 
+# ---------- 白话版：给不看术语的读者（初学者）。数据缺哪段就跳哪段，互不拖累 ----------
+
+PLAIN_TRIGGERS = {
+    "exit": "跌破了退出线——事先说好的“该走”的线。纪律：先卖一半，剩下的 3 个交易日内收不回复核线就全卖",
+    "halve": "跌到了减半线——事先说好的“卖一半”的线，尽快执行，弱市不拖",
+    "review": "跌到了复核线——到了“重新检查买入理由”的深度，先备好减仓方案，还不必动手",
+    "ok": "没碰任何纪律线，按兵不动就是动作",
+}
+
+REGIME_PLAIN = {
+    "弱势": "整体趋势向下，这种日子里反弹多半是用来减仓的机会，不是加仓的机会",
+    "中性": "没有明确方向，涨跌都别追",
+    "强势": "整体趋势向上，回调通常是正常喘息，不是逃跑信号",
+}
+
+GLOSSARY = (
+    "**小词典**：复核线 / 减半线 / 退出线 = 方向从近期高点跌约 10% / 15% / 20% 时依次触发的纪律线，"
+    "跌得越多、动作越重（重新检查 → 卖一半 → 清仓）；空头排列 = 价格走在几条均线之下，趋势向下，多头排列相反；"
+    "放量 / 缩量 = 今天成交比近 20 日平均明显多 / 少；主力资金 = 大单买卖的净额，看方向别抠绝对数。"
+)
+
+
+def related_flows(an: Analysis, flows) -> list[str]:
+    """资金榜里和持仓方向对得上的条目，写成"方向（对应板块：xx 亿）"。"""
+    from .market.flow import DIRECTION_KEYWORDS, fmt_amount
+
+    inflow, outflow = flows
+    out = []
+    for state in an.states:
+        words = DIRECTION_KEYWORDS.get(state.direction.id, [])
+        matched = [f for f in (*inflow, *outflow) if any(w in f.name for w in words)]
+        if matched:
+            joined = "、".join(f"{f.name} {fmt_amount(f.net)}" for f in matched)
+            out.append(f"{state.direction.name}（对应板块今天：{joined}）")
+    return out
+
+
+def plain_section(an: Analysis, rules: list[RuleResult], settings: Settings, flows, turnover) -> str:
+    """报告最前面的白话版：市场 → 资金 → 你的方向 → 按纪律要做的事 → 小词典。
+
+    flows 是 (流入榜, 流出榜) 或 None；turnover 是 flow.Turnover 或 None。
+    全部缺也在所不辞——持仓和词典两段纯本地数据，始终能出。
+    """
+    from .market.flow import fmt_amount
+
+    lines: list[str] = []
+    market_bits = []
+    if an.regime:
+        market_bits.append(f"大盘{an.regime.regime}：{REGIME_PLAIN.get(an.regime.regime, an.regime.regime)}")
+    if turnover:
+        if turnover.avg20 and turnover.ratio is not None:
+            word = "放量" if turnover.ratio > 0.10 else "缩量" if turnover.ratio < -0.10 else "量能持平"
+            direction_word = "多" if turnover.ratio >= 0 else "少"
+            market_bits.append(
+                f"今天两市成交 {fmt_amount(turnover.today)}，比近 {turnover.history_days} 天平均{direction_word} {abs(turnover.ratio):.0%}（{word}）"
+            )
+        else:
+            market_bits.append(
+                f"今天两市成交 {fmt_amount(turnover.today)}（20 日均量还在积累，已有 {turnover.history_days} 天，攒够 5 天开始给放量/缩量结论）"
+            )
+    if market_bits:
+        lines.append("**市场**：" + "。".join(market_bits) + "。")
+    if flows and (flows[0] or flows[1]):
+        inflow, outflow = flows
+        if outflow:
+            lines.append("**资金正在卖出**（主力净流出）：" + "、".join(f"{f.name} {fmt_amount(f.net)}" for f in outflow) + "。")
+        if inflow:
+            lines.append("**资金正在买入**（主力净流入）：" + "、".join(f"{f.name} {fmt_amount(f.net)}" for f in inflow) + "。")
+        hits = related_flows(an, flows)
+        if hits:
+            lines.append("**和你持仓有关的板块**：" + "；".join(hits) + "。")
+    if an.states:
+        held = [
+            f"- **{s.direction.name}**：今天 {pct(s.chg1)}{_nav_chg_note(s, an.now.date())}。{PLAIN_TRIGGERS.get(s.trigger, s.trigger)}"
+            for s in an.states
+        ]
+        lines.append("**你的方向**：\n" + "\n".join(held))
+    actions = [r for r in rules if r.level == TRIGGERED and r.action and r.action != "—"]
+    if actions:
+        lines.append(
+            "**接下来按纪律要做的事**（正式报告“规则检查”的人话版）：\n"
+            + "\n".join(f"- {r.subject}：{r.action}" for r in actions[:5])
+        )
+    lines.append(GLOSSARY)
+    return h2("今天怎么说（白话版）", "\n\n".join(lines))
+
+
 def compare_section(settings: Settings, an: Analysis, now: datetime) -> str:
     """今天的早盘计划、收盘前建议 vs. 现在的实际走势。盘后补跑的记录要标出来，否则会高估计划的有效性。"""
     day = now.strftime("%Y-%m-%d")
@@ -841,13 +928,18 @@ def _assemble(
     notes: list[str],
     now: datetime,
     portfolio: Portfolio | None = None,
+    flows=None,
+    turnover=None,
 ) -> RunResult:
     advisor = views.get("advisor")
     version = _version_label(views, llm_used)
     body: list[str] = []
+    if job_id in ("preclose_advice", "after_close_review"):
+        # 白话版放最前面：先看人话，再看术语。早盘不开（那时两市还没成交，量能/资金没有意义）
+        body.append(plain_section(an, rules, settings, flows, turnover))
     overview = holdings_overview(portfolio, settings)
     if overview:
-        body.append(overview)  # 持仓一览放在报告最前面：每只基金属于哪个方向
+        body.append(overview)  # 持仓一览放在白话版之后：每只基金属于哪个方向
     dca_items: list = []  # 收盘前建议里的今日定投（其他流程为空）
     if job_id == "morning_brief":
         plan = advisor if isinstance(advisor, DayPlan) else DayPlan(
@@ -974,6 +1066,13 @@ async def run_job(
         except Exception as exc:  # 模型环节失败不该让报告发不出去
             notes.append(f"模型环节没有完成，这部分回退到模板版：{type(exc).__name__}: {exc}")
     llm_used = bool(views)
-    result = _assemble(job_id, job, settings, an, rules, views, llm_used, notes, now, portfolio)
+    flows = turnover = None
+    if job_id in ("preclose_advice", "after_close_review"):
+        from .market import flow as _flow
+
+        flows = _flow.fetch_sector_flows()
+        # 只有复盘沉淀量能历史；盘中报告只读，免得半日量污染均量
+        turnover = _flow.market_turnover(settings.root, persist=job_id == "after_close_review")
+    result = _assemble(job_id, job, settings, an, rules, views, llm_used, notes, now, portfolio, flows, turnover)
     record(settings.root, result.payload)
     return result
