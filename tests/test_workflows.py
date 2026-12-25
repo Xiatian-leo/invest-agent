@@ -145,3 +145,15 @@ def test_unknown_job_raises(settings, portfolio):
         assert "nope" in str(exc)
     else:
         raise AssertionError("should raise")
+
+
+def test_context_block_lists_alias(settings, analysis):
+    """别名（大摩 / 嘉实这类简称）要进专家上下文：模型用简称解读才接地。"""
+    from invest_agent.config import Account, Holding, Portfolio
+    from invest_agent.workflows import context_block
+
+    portfolio = Portfolio(account=Account(invested_ratio=0.8), holdings=[
+        Holding(ticker="110022", name="易方达消费行业", alias="消费", direction="semiconductor", type="otc"),
+    ])
+    text = context_block(settings, portfolio, analysis)
+    assert "消费（易方达消费行业，场外基金，方向 半导体）" in text

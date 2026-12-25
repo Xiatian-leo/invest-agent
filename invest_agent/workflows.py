@@ -240,7 +240,9 @@ def context_block(settings: Settings, portfolio: Portfolio, an: Analysis) -> str
         kind = "场外基金" if holding.type == "otc" else "场内 ETF"
         direction = settings.direction(holding.direction)
         label = direction.name if direction else (holding.direction or "未归类")
-        lines.append(f"- 持仓：{holding.name or holding.ticker}（{kind}，方向 {label}）")
+        short = holding.alias or holding.name or holding.ticker
+        mid = f"{holding.name}，{kind}" if holding.alias and holding.name else kind
+        lines.append(f"- 持仓：{short}（{mid}，方向 {label}）")
     lines.append("- 关注的方向（由持仓决定，只分析这些）：" if portfolio.holdings else "- 关注的方向：")
     for state in an.states:
         direction = state.direction
@@ -574,12 +576,13 @@ _JUNK = re.compile(r"\}\s*,?\s*\{")  # 结构化输出里偶尔夹带的 JSON �
 _USAGE: dict[str, int] = {}  # 本次运行的 token 用量（SDK usage 汇总），进 journal 和耗时备注
 
 
-def _tidy_views(views: dict[str, Any], an: Analysis, notes: list[str]) -> None:
+def _tidy_views(views: dict[str, Any], an: Analysis, notes: list[str], aliases: list[str] | None = None) -> None:
     """模型偶尔会把几个方向并成一条、带上 JSON 残片，或者编造数据里没有的内容。
 
     只保留能对上方向名的条目（方向名来自本次实际分析的方向，零持仓的方向不在其列），
     正文截到第一个残片之前；对不上的丢掉并说明。
     复盘官的每条内容必须提到数据里真实存在的方向、标的或规则名，否则视为幻觉丢掉。
+    aliases 是持仓简称（大摩、嘉实这类），提它们也算接地。
     """
     names = [s.direction.name for s in an.states]
 
@@ -613,10 +616,10 @@ def _tidy_views(views: dict[str, Any], an: Analysis, notes: list[str]) -> None:
 
     reviewer = views.get("reviewer")
     if reviewer is not None:
-        _tidy_reviewer(views, an, notes)
+        _tidy_reviewer(views, an, notes, aliases)
 
 
-def _tidy_reviewer(views: dict[str, Any], an: Analysis, notes: list[str]) -> None:
+def _tidy_reviewer(views: dict[str, Any], an: Analysis, notes: list[str], aliases: list[str] | None = None) -> None:
     """复盘官的每条内容必须提到数据里真实存在的方向、标的或规则名，否则视为幻觉丢掉。
 
     模型偶尔会把整篇报告塞进一个字符串（带 markdown 标题）或漏出无关的残片，这类条目也一并丢弃。
@@ -625,7 +628,7 @@ def _tidy_reviewer(views: dict[str, Any], an: Analysis, notes: list[str]) -> Non
     if reviewer is None:
         return
     names = [s.direction.name for s in an.states]
-    entities = names + ["组合", "仓位"] + list(RULE_NAMES.values()) + sorted({m.name for m in an.metrics.values() if m.name})
+    entities = names + (aliases or []) + ["组合", "仓位"] + list(RULE_NAMES.values()) + sorted({m.name for m in an.metrics.values() if m.name})
 
     def grounded(point: str) -> bool:
         if len(point) > 400 or "\n#" in point or point.strip().startswith("#"):
@@ -723,7 +726,8 @@ async def _run_experts(
     if results is None:
         return {}, notes
     views.update(zip(analysts, results))
-    _tidy_views(views, an, notes)
+    aliases = [h.alias for h in portfolio.holdings if h.alias]
+    _tidy_views(views, an, notes, aliases)
 
     if "reviewer" in wanted:
         prompt = (
@@ -733,7 +737,7 @@ async def _run_experts(
         review = await stage("复盘官", call("reviewer", agent("reviewer", settings, job.id, model), prompt))
         if review is not None:
             views["reviewer"] = review
-            _tidy_reviewer(views, an, notes)
+            _tidy_reviewer(views, an, notes, aliases)
 
     # 瞭望员：每 N 个交易日看一次持仓之外的世界，防止过度集中
     if job.id == "after_close_review" and settings.scout.enabled:

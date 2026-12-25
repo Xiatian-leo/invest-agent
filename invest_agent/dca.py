@@ -52,7 +52,7 @@ def dca_suggestions(portfolio: Portfolio, an: Analysis, now: datetime) -> list[D
         metric = an.metrics.get(holding.ticker)
         item = DcaSuggestion(
             ticker=holding.ticker,
-            name=holding.name or holding.ticker,
+            name=holding.alias or holding.name or holding.ticker,
             schedule=plan.schedule,
             kind=plan.kind,
             base=plan.amount,

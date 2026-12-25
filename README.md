@@ -176,6 +176,7 @@ SMTP_PASS=<授权码>
 [[holdings]]
 ticker = "512480.SS"          # Yahoo 格式：A 股 600000.SS / 159995.SZ，港股 0981.HK，美股 SMH；场外基金写 6 位代码
 name = "半导体ETF"
+alias = "芯片"                # 可选简称：定投表、专家上下文优先用它，接地校验也认它
 direction = "semiconductor"   # 对应 config.toml 里的方向 id
 type = "etf"                  # etf = 场内，otc = 场外
 weight = 0.30                 # 占总资产的比例；也可以改填 shares 和 total_equity，让它自己算

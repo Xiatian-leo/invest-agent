@@ -22,6 +22,7 @@ base_currency = "CNY"
 # [[holdings]]
 # ticker = "512480.SS"             # Yahoo 格式：A 股 600000.SS / 159995.SZ，场外基金直接写 6 位代码
 # name = "半导体ETF"
+# alias = "芯片"                   # 可选简称：报告和对话里优先显示，接地校验也认它
 # market = "CN"
 # direction = "semiconductor"      # 对应 config.toml 里的方向 id
 # type = "etf"                     # etf = 场内，otc = 场外

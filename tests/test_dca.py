@@ -88,6 +88,13 @@ def test_not_due_today_shows_plan_without_amount():
     assert not item.due and item.amount is None
 
 
+def test_alias_is_used_for_display():
+    """定投表用简称显示（大摩），全名太长在邮件里占地方。"""
+    holding = _holding(alias="大摩", dca=DcaPlan(kind="fixed", schedule="daily", amount=50))
+    (item,) = dca_suggestions(Portfolio(holdings=[holding]), _analysis(), FRIDAY)
+    assert item.name == "大摩"
+
+
 def test_dca_table_totals_and_cash():
     items = [
         DcaSuggestion("a", "甲", "daily", "smart", 200, True, amount=100, multiplier=0.5, dev=0.08, nav=2.3, cost=2.1),

@@ -192,6 +192,7 @@ def active_directions(settings: Settings, portfolio: Portfolio) -> list[Directio
 class Holding(_Base):
     ticker: str
     name: str = ""
+    alias: str = ""  # 简称（如 大摩 / 嘉实 / 黄金）：报告和对话里优先用，接地校验也认它
     market: str = ""
     direction: str = ""
     type: Literal["etf", "otc"] = "etf"
