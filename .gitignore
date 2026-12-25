@@ -1,0 +1,15 @@
+.venv/
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+*.egg-info/
+reports/
+journal/
+data/
+.DS_Store
+.vscode/
+
+# 个人配置（含持仓、邮箱）：仓库里放的是 *.example.toml 脱敏模板
+config.toml
+portfolio.toml

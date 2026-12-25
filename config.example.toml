@@ -1,0 +1,363 @@
+# ============================================================================
+# 投资助理 Agent · 示例配置（脱敏模板）
+# 正式使用：cp config.example.toml config.toml，再改成自己的方向、规则和邮箱。
+# config.toml 已在 .gitignore 里，不会被提交。
+# 方向（暴露桶）由持仓驱动：录了持仓后，只有 portfolio.toml 里指向的方向会进日常分析，
+# 零持仓的方向自动静音（只作轮换候选，买入后自动恢复分析）。
+# 持仓与交易记录在 portfolio.toml，不写在这里。
+# ============================================================================
+
+[profile]
+markets = ["CN", "HK", "US"]          # A 股 / 港股 / 美股
+mode = "advisory"                     # 只做咨询：不对接券商、不自动下单，交易情况由你记在 portfolio.toml
+use_cases = ["投资规划", "指定方向的风险把控", "进出场辅助建议"]
+portfolio_style = "barbell"           # 进攻型板块 + 保守型基金
+base_currency = "CNY"                 # 三市场汇总的计价货币，如需改成 USD 在这里改
+
+# ----------------------------------------------------------------------------
+# 方向配置表
+# style        offensive = 进攻型 / defensive = 防御型
+# status       只作轮换标记：active / watchlist（轮换候选）/ inactive（停用）。
+#              是否进日常分析看持仓：有持仓的方向自动分析（status 无关），
+#              零持仓的方向不分析、不取数，只在报告备注里点名。想换方向时买入
+#              对应基金并把它记到 portfolio.toml 即可，不用回来改 status。
+# risk_factors 风险因子标签；标签相同的方向会被风控当作同一类风险合并计算
+#              tech_growth 科技成长风格 · semis_cycle 半导体周期 · export_control 出口管制
+#              theme_sentiment 主题情绪 · manufacturing_cycle 制造业周期 · export_chain 出口链
+#              rates 利率 · credit 信用 · us_rates 美股利率环境
+# max_weight   该方向占总资产的比例上限（risk_policy 还是 draft 时都是建议值）
+# proxies      方向层面取信号用的代理标的（代码按 Yahoo Finance 格式）；
+#              持仓的净值取不到时也会退回这些代理标的；零持仓方向不再取数
+# ----------------------------------------------------------------------------
+
+[[directions]]
+id = "semiconductor"
+name = "半导体"
+style = "offensive"
+status = "active"
+markets = ["CN", "HK", "US"]
+risk_factors = ["tech_growth", "semis_cycle", "export_control"]
+max_weight = 0.30
+watchpoints = [
+  "存储与晶圆代工价格、产能利用率",
+  "国内外晶圆厂资本开支",
+  "设备与材料国产替代进度",
+  "美国出口管制与关税变化",
+]
+[directions.proxies]
+CN = ["512480.SS", "159995.SZ", "588200.SS"]   # 半导体ETF / 芯片ETF / 科创芯片ETF
+HK = ["0981.HK", "1347.HK"]                      # 中芯国际 / 华虹半导体
+US = ["SMH", "^SOX"]                             # VanEck 半导体ETF / 费城半导体指数
+
+[[directions]]
+id = "a_share_compute"
+name = "A股算力制造"
+style = "offensive"
+status = "active"
+markets = ["CN"]
+risk_factors = ["tech_growth", "manufacturing_cycle"]
+max_weight = 0.40
+watchpoints = [
+  "国内 AI 资本开支与算力服务器、光模块订单",
+  "先进制造与机器人产业链的量产落地",
+  "电力需求与电价（算力的基础设施）",
+]
+notes = "示例：先进制造 + 电力 + 数字经济的场外基金都归这个桶——都是 A 股算力与制造暴露。"
+[directions.proxies]
+CN = ["515880.SS", "512720.SS", "562500.SS"]   # 通信ETF（光模块）/ 计算机ETF / 机器人ETF（先进制造）
+
+[[directions]]
+id = "overseas_tech"
+name = "海外科技"
+style = "offensive"
+status = "active"
+markets = ["US"]
+risk_factors = ["tech_growth", "us_rates"]
+max_weight = 0.20
+watchpoints = [
+  "纳斯达克 100 的估值与美债利率",
+  "海外大科技的资本开支与财报指引",
+  "全球成长风格基金的持仓集中度",
+]
+notes = "示例：全球成长 + 纳指 100 类基金。净值 T+1 确认（QDII 再晚一天），当日列按净值口径标注。"
+[directions.proxies]
+US = ["QQQ"]                                    # 纳斯达克100ETF
+
+[[directions]]
+id = "defensive_funds"
+name = "保守型基金"
+style = "defensive"
+status = "active"
+markets = []                          # 市场和具体基金按自己实际持有的填
+risk_factors = ["rates", "credit"]
+max_weight = 0.30
+watchpoints = [
+  "利率与货币政策方向",
+  "债基的久期与信用风险",
+  "与进攻型方向的相关性是否仍然够低",
+]
+notes = "组合的压舱石，也是方向轮换时的资金来源。示例里放黄金联接这类低风险基金。"
+[directions.proxies]
+
+[[directions]]
+id = "humanoid_robotics"
+name = "人形机器人"
+style = "offensive"
+status = "watchlist"                  # 零持仓：不进日常分析；买入相关基金并录入持仓后自动恢复
+markets = ["CN", "HK", "US"]
+risk_factors = ["tech_growth", "theme_sentiment"]
+max_weight = 0.20
+watchpoints = [
+  "特斯拉 Optimus 等头部产品的量产时间表",
+  "国内整机厂的量产节点与真实订单",
+  "丝杠、减速器、电机等核心零部件的定点情况",
+  "板块估值与业绩兑现之间的差距",
+]
+notes = "主题属性强，走势对量产进展和市场情绪敏感。零持仓时静音，靠瞭望员定期看一眼。"
+[directions.proxies]
+CN = ["562500.SS", "159770.SZ"]   # 机器人ETF（华夏 / 天弘）
+US = ["BOTZ"]                      # Global X 机器人与人工智能ETF
+HK = ["9880.HK"]                   # 优必选
+
+# 轮换候选：直接照上面的格式加 [[directions]] 段、status = "watchlist" 即可。
+# 零持仓的候选不会进日常分析；确认买入并录入 portfolio.toml 后自动激活。
+
+# ----------------------------------------------------------------------------
+# 风控规则
+# status = "draft"：下面的数值是建议初始值，不是硬性要求，请逐项确认或修改。
+# 确认后把 status 改成 "confirmed"。
+# 所有动作都只是"建议"，不会自动执行。
+# ----------------------------------------------------------------------------
+
+[risk_policy]
+status = "draft"
+invested_band = [0.50, 0.90]     # 总仓位的舒适区间，越界时提示
+offensive_cap = 0.60             # 进攻型方向合计占总资产的上限
+defensive_floor = 0.0            # 防御型不作要求（0 = 不设下限，规则不启用；想恢复填 0.10 之类）
+
+# 组合自近一年高点回撤到多少 → 建议把总仓位降到多少
+[[risk_policy.portfolio_drawdown_ladder]]
+drawdown = -0.08
+max_invested = 0.90
+action = "review"                # 只复核，不减仓
+
+[[risk_policy.portfolio_drawdown_ladder]]
+drawdown = -0.12
+max_invested = 0.60
+action = "advise_reduce"
+
+[[risk_policy.portfolio_drawdown_ladder]]
+drawdown = -0.18
+max_invested = 0.40
+action = "advise_reduce"
+
+[risk_policy.direction_rules]
+# 单方向自近 N 个交易日高点回撤（按持仓或代理标的计算）
+trailing_lookback_days = 60
+trailing_review = -0.10          # 回撤 10%：强制复核该方向逻辑
+trailing_halve = -0.15           # 回撤 15%：建议减半
+trailing_exit = -0.20            # 回撤 20%：分批退出（要改回 -25% 只改这一行）
+# 高位区（追涨拦截）：距 60 日高点 5% 以内 且 20 日涨幅 ≥10% 时标记
+near_high = -0.05
+hot_20d = 0.10
+
+[risk_policy.rotation]
+min_days_between = 10            # 两次方向轮换的最短间隔，防止追涨杀跌
+max_turnover = 0.30              # 单次轮换涉及的资产占总资产上限
+
+[risk_policy.entry_exit]
+scale_batches = 3                # 进出场建议都分批给出
+max_single_trade = 0.10          # 单笔买卖占总资产上限
+# 场外基金（portfolio.toml 里 type = "otc" 的持仓）
+otc_order_cutoff = "15:00"       # 15:00 前提交，按当日净值成交
+otc_min_holding_days = 7         # 持有不满 7 天赎回费 1.5%（货基除外），规则引擎会避开
+
+# ----------------------------------------------------------------------------
+# 专家团队：每人只盯一层，id 供下面的 workflows 引用
+# ----------------------------------------------------------------------------
+
+[[experts]]
+id = "overseas"
+name = "海外分析师"
+focus = "美股三大指数、费城半导体、大型科技、美债利率和美元、隔夜事件，以及对 A 股港股的含义"
+
+[[experts]]
+id = "tape"
+name = "盘面分析师"
+focus = "指数、量能、涨跌家数、大小盘与成长价值风格、盘中结构"
+
+[[experts]]
+id = "themes"
+name = "热点分析师"
+focus = "板块涨跌榜、资金流向、题材持续性、高低切换、政策消息"
+
+[[experts]]
+id = "trend"
+name = "趋势分析师"
+focus = "各方向代理标的的均线、趋势状态、相对强弱、距高点回撤；数字由代码算，只做解释"
+
+[[experts]]
+id = "risk"
+name = "风控官"
+focus = "仓位与集中度、回撤阶梯、单方向规则、轮换冷却、费用和过夜风险；否决与上限由代码强制"
+
+[[experts]]
+id = "reviewer"
+name = "复盘官"
+focus = "拿早盘计划、收盘前建议和实际操作对照后来的走势，找系统性偏差"
+
+[[experts]]
+id = "advisor"
+name = "顾问"
+focus = "综合成你读的那一份；每条可执行建议都要带反方观点"
+
+[[experts]]
+id = "scout"
+name = "瞭望员"
+focus = "每几个交易日看一次持仓之外的世界：哪些方向值得进入轮换候选，哪些和你现有持仓其实是一回事。数字由代码算好，只做定性解读"
+
+# ----------------------------------------------------------------------------
+# 瞭望员的候选池：当前方向之外的场外基金（联接/LOF，和持仓同为场外口径）。
+# correlation_threshold：与当前持仓的相关系数超过它的候选，不算分散，报告里直接标出。
+# 池子按需增删；名称以核实为准（填之前到净值接口逐只核对）。
+# ----------------------------------------------------------------------------
+[scout]
+enabled = true
+every_n_trading_days = 5          # 每隔 N 个交易日跑一次，挂在盘后复盘里
+correlation_threshold = 0.70
+lookback_days = 60                # 相关性和动量都按这个窗口算
+
+[[scout.candidates]]
+code = "100032"
+name = "富国中证红利指数增强A"
+bucket = "红利低波"               # 防御性现金流，与科技成长低相关
+
+[[scout.candidates]]
+code = "001594"
+name = "天弘中证银行ETF联接C"
+bucket = "银行"
+
+[[scout.candidates]]
+code = "012323"
+name = "华宝中证医疗ETF联接C"
+bucket = "医药"
+
+[[scout.candidates]]
+code = "161726"
+name = "招商国证生物医药LOF A"
+bucket = "医药"
+
+[[scout.candidates]]
+code = "001632"
+name = "天弘中证食品饮料ETF联接C"
+bucket = "消费"
+
+[[scout.candidates]]
+code = "004745"
+name = "广发中证全指家用电器ETF联接C"
+bucket = "家电（出口链）"
+
+[[scout.candidates]]
+code = "016078"
+name = "华夏中证农业主题ETF联接C"
+bucket = "农业"
+
+[[scout.candidates]]
+code = "008087"
+name = "华夏中证5G通信主题ETF联接C"
+bucket = "通信（与 A 股算力制造相关性需关注）"
+
+[[scout.candidates]]
+code = "006881"
+name = "华宝大健康混合A"
+bucket = "医疗健康（主动管理）"
+
+[[scout.candidates]]
+code = "161226"
+name = "国投瑞银白银LOF"
+bucket = "贵金属（与已持有的黄金同类）"
+
+[[scout.candidates]]
+code = "501018"
+name = "南方原油LOF"
+bucket = "油气"
+
+[[scout.candidates]]
+code = "006327"
+name = "易方达中证海外互联ETF联接C"
+bucket = "中概互联（恒生科技暴露）"
+
+# ----------------------------------------------------------------------------
+# 每日流程（北京时间）。三个流程是一个闭环：早盘定计划 → 收盘前对表 → 盘后复盘
+# 只在交易日跑，按交易所交易日历判断（调休补班的周末股市不开，不能按法定节假日算）
+# notify 填 notify.channels 里的通道 id，顺序也是主通道失败时的备用顺序
+# ----------------------------------------------------------------------------
+[workflows]
+timezone = "Asia/Shanghai"
+
+[[workflows.jobs]]
+id = "morning_brief"
+name = "早盘简报"
+schedule = "09:00"
+purpose = "前一交易日美股复盘，给出今日计划"
+code_steps = ["隔夜美股、期指、汇率利率快照", "各方向距触发线的空间", "今日事件日历"]
+experts = ["overseas", "trend", "risk", "advisor"]
+notify = ["email"]
+
+[[workflows.jobs]]
+id = "preclose_advice"
+name = "收盘前建议"
+schedule = "14:45"
+deadline = "14:55"               # 到点还没出结果就只发规则模板，保证 15:00 前有结论；邮件过了这个点也不再发
+purpose = "拿盘面对照今日计划和风控规则，给出收盘前的操作建议"
+code_steps = ["盘面快照（触发时一次性取完）", "规则引擎得出触发表"]
+experts = ["tape", "themes", "advisor"]
+notify = ["email", "push"]       # 有时限，建议推到手机
+
+[[workflows.jobs]]
+id = "after_close_review"
+name = "盘后复盘"
+schedule = "22:00"               # 等美股开盘一段时间，复盘时能带上美股当晚的实际走势
+purpose = "复盘今日盘面，对照早盘计划和收盘前建议，更新风险状态"
+code_steps = ["当日全量行情与指标", "更新回撤、仓位、各方向暴露"]
+experts = ["tape", "themes", "trend", "reviewer", "advisor"]
+notify = ["email"]
+
+# 可选：盘中跌破触发线即时推送。纯代码，不用 LLM。
+[[workflows.jobs]]
+id = "intraday_alerts"
+name = "盘中预警"
+enabled = false
+interval_minutes = 5             # 交易时段内每 5 分钟检查一次
+experts = []
+notify = ["push"]
+
+# ----------------------------------------------------------------------------
+# 消息推送
+# 密码、授权码、Webhook 地址这类凭据不放这里，放 .env 环境变量
+# ----------------------------------------------------------------------------
+[notify]
+always_send = true               # 没有操作建议也发一条"今日无操作"，否则分不清是没问题还是没跑
+
+[notify.channels.email]
+enabled = false                  # 换成自己的邮箱并配好 .env 的 SMTP 凭据后再改 true
+from = "your-email@qq.com"       # 发件邮箱。QQ SMTP 要求 From 与登录账号一致
+to = ["your-email@qq.com"]       # 收件邮箱，可以填多个
+# .env 里只放凭据：SMTP_HOST、SMTP_PORT、SMTP_USER、SMTP_PASS
+# Gmail 注意：先在 Google 账号开启两步验证，再生成"应用专用密码"当 SMTP_PASS，不是登录密码；
+# 国内网络直连 smtp.gmail.com 常常不通，连不上就换 QQ 邮箱发（smtp.qq.com:465 + 授权码），改这里的 from 和 .env 即可
+
+[notify.channels.push]
+enabled = false                  # 建议打开
+provider = "feishu"              # feishu / wecom / dingtalk（群机器人 Webhook）/ bark（iOS 推送）
+redact_amounts = true            # 推到群里时只显示比例，不显示金额
+# .env 里配：PUSH_WEBHOOK_URL（飞书、企业微信、钉钉）或 PUSH_BARK_URL（Bark）
+
+# ----------------------------------------------------------------------------
+# 模型
+# ----------------------------------------------------------------------------
+[llm]
+model = "glm-5.4"                       # 模型名；留空则用环境变量 OPENAI_DEFAULT_MODEL，再没有就用 SDK 内置默认
+base_url = "https://open.bigmodel.cn/api/v1"                    # 第三方兼容接口的地址；智谱这个地址同时支持 Responses 和 Chat Completions
+api = "responses"                # responses = 默认，服务商支持就用它；服务商只有 /chat/completions 时改成 chat_completions
+# 密钥放 .env：OpenAI 用 OPENAI_API_KEY；第三方接口用 LLM_API_KEY
