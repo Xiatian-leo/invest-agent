@@ -18,6 +18,8 @@ def test_three_jobs_with_model(settings, portfolio):
 
     morning, preclose, review = (reports[j] for j in JOBS)
     assert all(r.llm_used for r in reports.values())
+    assert all("## 今天怎么说（白话版）" in r.markdown for r in reports.values())  # 三个流程都出白话版
+    assert "两市成交" not in morning.markdown  # 早盘没有量能/资金数据，白话版自然跳段
     assert "今天先看半导体" in morning.markdown and "## 今日计划" in morning.markdown
     assert "## 盘面解读" in preclose.markdown and "半导体减仓" in preclose.markdown
     # 盘后复盘能看到今天更早的两份记录

@@ -934,9 +934,9 @@ def _assemble(
     advisor = views.get("advisor")
     version = _version_label(views, llm_used)
     body: list[str] = []
-    if job_id in ("preclose_advice", "after_close_review"):
-        # 白话版放最前面：先看人话，再看术语。早盘不开（那时两市还没成交，量能/资金没有意义）
-        body.append(plain_section(an, rules, settings, flows, turnover))
+    # 白话版放最前面：先看人话，再看术语。三个流程都出——早盘简报没有量能/资金数据
+    # （run_job 只在收盘前/盘后拉），plain_section 数据缺哪段跳哪段，自然剩方向人话+词典
+    body.append(plain_section(an, rules, settings, flows, turnover))
     overview = holdings_overview(portfolio, settings)
     if overview:
         body.append(overview)  # 持仓一览放在白话版之后：每只基金属于哪个方向
