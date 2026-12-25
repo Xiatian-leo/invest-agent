@@ -1,16 +1,17 @@
-"""命令行入口：check / run / schedule / chat。"""
+"""命令行入口：check / run / schedule / chat / mail / backup。"""
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
+import zipfile
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
 from . import __version__, llm
 from .chat import chat_loop
-from .clock import CN, now_cn
-from .config import Portfolio, Settings, load_env, load_portfolio, load_settings
+from .clock import CN, HOLIDAYS_CN, is_trading_day, now_cn
+from .config import ROOT, Job, Portfolio, Settings, load_env, load_portfolio, load_settings
 from .market.snapshot import Snapshot, build_snapshot, collect_instruments
 from .notify import Notifier
 from .workflows import TITLES, run_job
@@ -123,6 +124,20 @@ def _run(args, settings: Settings, portfolio: Portfolio) -> int:
     return 0
 
 
+def _next_run(now: datetime, jobs: list[Job]) -> tuple[datetime, Job | None]:
+    """算下一次运行点：当天开市且还有没到点的流程 → 最近一个；否则 → 下一个开市日的 00:01（job=None，醒来看表）。"""
+    if is_trading_day(now.date()):
+        upcoming = sorted(((_parse_hm(j.schedule), j) for j in jobs), key=lambda pair: pair[0])
+        upcoming = [(at, job) for at, job in upcoming if at > now.time()]
+        if upcoming:
+            at, job = upcoming[0]
+            return datetime.combine(now.date(), at, tzinfo=CN), job
+    following = now.date() + timedelta(days=1)
+    while not is_trading_day(following):
+        following += timedelta(days=1)
+    return datetime.combine(following, time(0, 1), tzinfo=CN), None
+
+
 async def _schedule(settings: Settings, portfolio: Portfolio, use_llm: bool) -> None:
     model = llm.model_name(settings) if use_llm else None
     jobs = [j for j in settings.workflows.jobs if j.enabled and j.schedule]
@@ -132,22 +147,19 @@ async def _schedule(settings: Settings, portfolio: Portfolio, use_llm: bool) -> 
     if not jobs:
         print("config.toml 里没有配置带时间的流程。")
         return
+    covered = max(HOLIDAYS_CN)
+    print(f"交易日历：休市表覆盖到 {covered:%Y-%m-%d}", flush=True)
+    if covered < now_cn().date() + timedelta(days=365):
+        print(f"注意：休市表只到 {covered:%Y-%m-%d}，之后的法定节假日会照常触发；国务院发布次年安排后更新 clock.py 并 restart", flush=True)
     notifier = Notifier(settings)
     while True:
         now = now_cn()
-        today = sorted((_parse_hm(j.schedule), j) for j in jobs) if now.weekday() < 5 else []
-        upcoming = [(at, job) for at, job in today if at > now.time()]
-        if upcoming:
-            at, job = upcoming[0]
-            run_at = datetime.combine(now.date(), at, tzinfo=CN)
-            print(f"[{now:%m-%d %H:%M}] 下一次：{job.name or job.id} {run_at:%m-%d %H:%M}", flush=True)
+        run_at, job = _next_run(now, jobs)
+        if job is None:
+            why = "休市" if not is_trading_day(now.date()) else "今天没有待运行的流程"
+            print(f"[{now:%m-%d %H:%M}] {why}，{run_at:%m-%d %H:%M} 再看", flush=True)
         else:
-            following = now.date() + timedelta(days=1)
-            while following.weekday() >= 5:
-                following += timedelta(days=1)
-            run_at = datetime.combine(following, time(0, 1), tzinfo=CN)
-            job = None
-            print(f"[{now:%m-%d %H:%M}] 今天没有待运行的流程，{run_at:%m-%d %H:%M} 再看", flush=True)
+            print(f"[{now:%m-%d %H:%M}] 下一次：{job.name or job.id} {run_at:%m-%d %H:%M}", flush=True)
         await asyncio.sleep(max(1.0, (run_at - now).total_seconds()))
         if job is None:
             continue
@@ -204,6 +216,51 @@ def _mail(args, settings: Settings) -> int:
     return 0 if report.ok else 1
 
 
+def _backup(args, settings: Settings) -> int:
+    """把不进 git 的状态打包成 zip：data/、journal/、config.toml、portfolio.toml（.env 默认不带）。"""
+    if args.keep < 1:
+        print("--keep 至少为 1。")
+        return 2
+    backups = settings.root / "backups"
+    backups.mkdir(exist_ok=True)
+    names = ["data", "journal", "config.toml", "portfolio.toml"] + ([".env"] if args.with_env else [])
+    final = backups / f"invest-backup-{now_cn():%Y%m%d-%H%M%S}.zip"
+    staging = final.with_suffix(".part")
+    count, skipped = 0, []
+    try:
+        with zipfile.ZipFile(staging, "w", zipfile.ZIP_DEFLATED) as zf:
+            for name in names:
+                src = settings.root / name
+                if src.is_file():
+                    zf.write(src, name)
+                    count += 1
+                elif src.is_dir():
+                    for file in sorted(src.rglob("*")):
+                        if file.is_file():
+                            zf.write(file, file.relative_to(settings.root))
+                            count += 1
+                else:
+                    skipped.append(name)
+    except Exception:
+        staging.unlink(missing_ok=True)  # 打包失败不留半截 zip 冒充备份
+        raise
+    staging.replace(final)
+    history = [z for z in sorted(backups.glob("invest-backup-*.zip")) if z.is_file() and z != final]
+    pruned = history[: max(0, len(history) + 1 - args.keep)]  # 刚生成的 final 永不在此列
+    for old in pruned:
+        old.unlink()
+    if skipped:
+        print(f"没有这些源，跳过：{'、'.join(skipped)}")
+    if count == 0:
+        final.unlink(missing_ok=True)
+        print("一个文件都没备上（全新克隆先跑一次 invest run 再备份）。")
+        return 1
+    print(f"备份 {count} 个文件 → {final}（{final.stat().st_size / 1024:.0f} KB，保留最近 {args.keep} 份）")
+    if pruned:
+        print(f"清理旧备份：{'、'.join(old.name for old in pruned)}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="invest", description="个人投资咨询 agent")
     parser.add_argument("--version", action="version", version=__version__)
@@ -221,10 +278,20 @@ def main(argv: list[str] | None = None) -> int:
     mail.add_argument("--dry-run", action="store_true", help="只打印邮件内容，不真的发送")
     chat = sub.add_parser("chat", help="交互问答（需要模型）")
     chat.add_argument("--snapshot", type=Path, help="使用已保存的行情快照，不再取数")
+    backup = sub.add_parser("backup", help="备份不进 git 的状态（data/、journal/、config.toml、portfolio.toml）")
+    backup.add_argument("--keep", type=int, default=10, help="保留最近几份，更早的删掉（默认 10）")
+    backup.add_argument("--with-env", action="store_true", help="把 .env（含密钥）也打进备份，默认不打")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
     logging.getLogger("httpx").setLevel(logging.WARNING)  # 每个标的一条请求日志太吵
+    if args.command == "backup":  # 备份不该依赖被备份的配置能不能读
+        try:
+            settings = load_settings()
+        except Exception:
+            settings = Settings(root=ROOT)
+            print("提示：config.toml / portfolio.toml 读取失败，按项目目录直接备份。")
+        return _backup(args, settings)
     settings = load_settings()
     portfolio = load_portfolio(settings.root)
     load_env(settings.root)

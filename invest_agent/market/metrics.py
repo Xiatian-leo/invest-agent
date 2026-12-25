@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from statistics import mean, stdev
 
-from ..clock import CN, now_cn, session_info
+from ..clock import CN, is_trading_day, now_cn, session_info
 from ..config import Direction, Portfolio, Settings, active_directions
 from .clean import clean_series, is_cny_etf
 from .universe import UNIVERSE, Instrument, market_of
@@ -82,13 +82,13 @@ def _day_key(stamp: int) -> str:
 
 
 def consecutive(prev: int, cur: int) -> bool:
-    """两根 K 线是否相邻交易日：中间不能夹着工作日。不认法定节假日。"""
+    """两根 K 线是否相邻交易日：中间不能夹着别的开市日（认法定节假日，长假后首日也接得上）。"""
     start, end = _date(prev), _date(cur)
-    if start >= end or (end - start).days > 4:
+    if start >= end:
         return False
     day = start + timedelta(days=1)
     while day < end:
-        if day.weekday() < 5:
+        if is_trading_day(day):
             return False
         day += timedelta(days=1)
     return True

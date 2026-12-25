@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import datetime
 
+from .clock import CN, is_trading_day
 from .config import Portfolio
 from .market.metrics import Analysis
 
@@ -35,9 +36,11 @@ def smart_multiplier(dev: float) -> float:
 
 
 def is_due(schedule: str, now: datetime) -> bool:
+    """到期认 A 股交易日（日期按北京时间取）：daily 每个开市日；friday 每个开市的周五（休市的周五那周不投）。"""
+    local = now.astimezone(CN)
     if schedule == "daily":
-        return now.weekday() < 5
-    return schedule == "friday" and now.weekday() == 4
+        return is_trading_day(local.date())
+    return schedule == "friday" and local.weekday() == 4 and is_trading_day(local.date())
 
 
 def dca_suggestions(portfolio: Portfolio, an: Analysis, now: datetime) -> list[DcaSuggestion]:

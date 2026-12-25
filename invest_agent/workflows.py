@@ -15,7 +15,7 @@ from typing import Any
 
 from agents import Model, Runner
 
-from .clock import CN, now_cn
+from .clock import CN, is_trading_day, now_cn
 from .config import Job, Portfolio, Settings
 from .experts import ANALYSTS, Action, Advice, Comment, DayPlan, Implication, PlanItem, ReviewSummary, ReviewView, ScoutOut, agent
 from .journal import latest, record
@@ -672,7 +672,7 @@ def _parse_hm(text: str) -> time:
 def _budget(job: Job, now: datetime, default: float) -> float:
     """收盘前建议有截止时间：模型最多用到截止前 20 秒，超时就回退模板。"""
     try:
-        if not (job.schedule and job.deadline) or now.weekday() >= 5:
+        if not (job.schedule and job.deadline) or not is_trading_day(now.date()):
             return default
         start, deadline = _parse_hm(job.schedule), _parse_hm(job.deadline)
     except ValueError:

@@ -1,7 +1,7 @@
-"""时间和交易时段。只按周一到周五判断，不认法定节假日和调休。"""
+"""时间和交易时段。A 股认法定节假日（HOLIDAYS_CN）；港股、美股仍只按周一到周五。"""
 from __future__ import annotations
 
-from datetime import datetime, time
+from datetime import date, datetime, time
 from zoneinfo import ZoneInfo
 
 CN = ZoneInfo("Asia/Shanghai")
@@ -16,6 +16,26 @@ SESSIONS: dict[str, list[tuple[time, time]]] = {
 # 港股平安夜、除夕只有上午时段
 HALF_DAYS: dict[str, set[tuple[int, int]]] = {"HK": {(12, 24), (12, 31)}}
 
+# A 股休市日（国务院办公厅 2027 年放假安排，2026-11-05 发布）。
+# 只记落在周一到周五的日期：周末本就不开市，调休上班的周末 A 股也不开市。
+# 每年 11-12 月国务院发布次年安排后更新这里，改完记得重启 schedule 服务。
+HOLIDAYS_CN: set[date] = {
+    date(2027, 1, 1),                                         # 元旦 1/1-1/3
+    date(2027, 2, 5), date(2027, 2, 8), date(2027, 2, 9),     # 春节 2/5-2/13
+    date(2027, 2, 10), date(2027, 2, 11), date(2027, 2, 12),
+    date(2027, 4, 5),                                         # 清明 4/3-4/5
+    date(2027, 5, 3), date(2027, 5, 4), date(2027, 5, 5),     # 劳动节 5/1-5/5
+    date(2027, 6, 9),                                         # 端午
+    date(2027, 9, 15),                                        # 中秋
+    date(2027, 10, 1), date(2027, 10, 4), date(2027, 10, 5),  # 国庆 10/1-10/7
+    date(2027, 10, 6), date(2027, 10, 7),
+}
+
+
+def is_trading_day(day: date) -> bool:
+    """A 股当天是否开市：工作日且不在休市表里。"""
+    return day.weekday() < 5 and day not in HOLIDAYS_CN
+
 
 def now_cn() -> datetime:
     return datetime.now(CN)
@@ -29,7 +49,7 @@ def session_info(market: str, now: datetime | None = None) -> tuple[str, float |
     """返回 (状态, 已交易时间占比)。占比只在交易时段内有值。"""
     now = now or now_cn()
     if market in SESSIONS:
-        if now.weekday() >= 5:
+        if now.weekday() >= 5 or (market == "CN" and now.astimezone(CN).date() in HOLIDAYS_CN):
             return "休市", None
         local = now.astimezone(CN)
         sessions = SESSIONS[market][:1] if (local.month, local.day) in HALF_DAYS.get(market, set()) else SESSIONS[market]

@@ -16,3 +16,6 @@ portfolio.toml
 
 # OMC 会话运行时状态（notepad/plans/handoffs），不入库
 .omc/
+
+# invest backup 的输出
+backups/

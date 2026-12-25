@@ -200,8 +200,6 @@ class Holding(_Base):
     cost: float | None = None
     weight: float | None = None  # 占总资产的比例；没填时按 市值 / 总资产 计算
     purchase_date: date | None = None
-    nav: float | None = None  # 场外基金最新单位净值（手填，跑分析前更新）
-    nav_date: date | None = None
     dca: "DcaPlan | None" = None  # 定投计划
 
 

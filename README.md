@@ -22,7 +22,8 @@
 | 方向（暴露桶）由持仓驱动：只分析有持仓的方向，零持仓方向静音为轮换候选，买入自动激活 | 可用 |
 | 模型版（海外 / 盘面 / 热点 / 趋势 / 风控 / 复盘官 + 顾问） | 已用智谱 glm-5.4（Responses API）实测跑通 |
 | 瞭望员（scout）：每 5 个交易日扫描持仓外候选池（动量/回撤/与持仓相关性），防止过度集中 | 可用，已实测跑通 |
-| 按时间表常驻运行 `invest schedule` | 可用，只认周一到周五 |
+| 按时间表常驻运行 `invest schedule` | 可用，认 A 股交易日（周一到周五，剔除法定节假日） |
+| 状态备份 `invest backup` | 可用：data/ + journal/ + 两份 toml 打包成 zip，默认留最近 10 份 |
 | 邮件推送（结论先行 + 简版数据 + 完整报告 HTML/MD 附件） | 已实测发送成功 |
 | 交互问答 `invest chat` | 已实现，没有用真实模型跑过 |
 | 手机推送 | 按约定暂不实现 |
@@ -40,7 +41,8 @@ cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
 .venv/bin/invest run morning_brief        # 早盘简报
 .venv/bin/invest run after_close_review   # 盘后复盘
 .venv/bin/invest schedule                 # 按 config.toml 的时间表常驻运行
-.venv/bin/python -m pytest -q             # 74 个离线测试
+.venv/bin/invest backup                   # 备份不进 git 的状态（data/、journal/、两份 toml）
+.venv/bin/python -m pytest -q             # 111 个离线测试
 ```
 
 报告在 `reports/日期/流程.md`，每次运行的结构化结果在 `journal/`。
@@ -62,7 +64,7 @@ scripts/schedule-service.sh status   # 查看注册与运行状态
 scripts/schedule-service.sh log      # 跟踪输出（日志在 ~/Library/Logs/invest-agent/schedule.log）
 ```
 
-注意三点：服务运行期间别再手动跑 `invest schedule`（会双实例、发两份报告）；**改了 config.toml / portfolio.toml / 代码要重启服务才生效**——守护进程在启动时一次性加载配置和代码，之后改文件它感知不到（`scripts/schedule-service.sh restart`）；项目放在**外置盘**时，launchd 后台进程默认被 macOS 隐私保护拦住读不了盘——需在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里添加 `.venv/bin/python` 指向的真实解释器（`readlink -f .venv/bin/python` 可查），否则服务会卡在启动阶段。
+注意四点：服务运行期间别再手动跑 `invest schedule`（会双实例、发两份报告）；**改了 config.toml / portfolio.toml / 代码要重启服务才生效**——守护进程在启动时一次性加载配置和代码，之后改文件它感知不到（`scripts/schedule-service.sh restart`）；项目放在**外置盘**时，launchd 后台进程默认被 macOS 隐私保护拦住读不了盘——需在 系统设置 → 隐私与安全性 → 完全磁盘访问权限 里添加 `.venv/bin/python` 指向的真实解释器（`readlink -f .venv/bin/python` 可查），否则服务会卡在启动阶段；**交易日历**在 `invest_agent/clock.py` 的 `HOLIDAYS_CN`——A 股除周末外还休法定节假日（调休上班的周末也不开市），按国务院每年 11–12 月发布的次年安排更新（2027 年已录入），改完同样要 restart。
 
 ## 工作原理
 
@@ -101,7 +103,7 @@ invest_agent/
   journal.py            决策日志读写（复盘对照的数据来源）
   market/               取数（yahoo）、场外净值（funds）、清洗（clean）、指标（metrics）、快照（snapshot）
 tutorial/               三级学习教材 + 项目评测报告
-tests/                  74 个离线测试：Scripted 模型替身，不联网、不调真实模型
+tests/                  111 个离线测试：Scripted 模型替身，不联网、不调真实模型
 .github/workflows/      CI：push / PR 时跑全部测试（Python 3.11–3.13）
 ```
 
@@ -206,14 +208,14 @@ purchase_date = 2026-12-20
 - **板块资金流向来自东方财富**（行业板块主力净流入 / 流出排名，白话版章节用）。接口偶发 502 / 限频，代码退避重试一次，仍失败就跳过这一段、不影响报告其余部分；资金榜只当背景参考，不进规则。
 - **场外基金净值来自天天基金的接口**（免费、无密钥）。它固定每页 20 行、忽略 pageSize 参数，代码自己翻页，首次拉约 260 个交易日、之后只增量补新页；缓存在 `data/nav/history.json`，多个流程共用。净值 T+1 确认（QDII 再晚一天），报告里的"当日"列会标注净值日期。
 - **没有接入新闻和公告**，所以模型被明确要求不能编造涨跌的消息面原因。
-- **交易日历只认周一到周五**，外加港股平安夜、除夕两个半日市；法定节假日和调休不识别，休市日跑出来的报告会提示行情过期。
+- **交易日历**：A 股认 2027 年法定节假日（`clock.py` 的 `HOLIDAYS_CN`，每年随国务院安排更新）；港股、美股仍只认周一到周五（含港股平安夜、除夕两个半日市）；表里没录到的年份会按工作日照跑，schedule 服务启动时会在日志里打印休市表覆盖期。
 
 风控数值目前都是建议初始值（`risk_policy.status = "draft"`），确认后改成 `confirmed`。
 
 ## 测试与 CI
 
 ```bash
-.venv/bin/python -m pytest    # 74 个测试，约 6 秒，完全离线
+.venv/bin/python -m pytest    # 111 个测试，约 7 秒，完全离线
 ```
 
 测试套件不联网、不调真实模型：模型用 `Scripted` 替身（按提示词里的【角色】标记路由预设回答），净值接口打离线补丁——所以"模型输出不合格怎么办"这类降级路径也能反复验证。GitHub Actions 在每次 push / PR 时跑全部测试（Python 3.11–3.13 矩阵）。
