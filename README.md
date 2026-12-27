@@ -24,6 +24,7 @@
 | 瞭望员（scout）：每 5 个交易日扫描持仓外候选池（动量/回撤/与持仓相关性），防止过度集中 | 可用，已实测跑通 |
 | 按时间表常驻运行 `invest schedule` | 可用，认 A 股交易日（周一到周五，剔除法定节假日） |
 | 状态备份 `invest backup` | 可用：data/ + journal/ + 两份 toml 打包成 zip，默认留最近 10 份 |
+| 交易记账 `invest trade` | 可用：买入按金额 ÷ 确认净值换份额、卖出按份额；trades 以份数为准，自动同步持仓份额与摊薄成本 |
 | 邮件推送（结论先行 + 简版数据 + 完整报告 HTML/MD 附件） | 已实测发送成功 |
 | 交互问答 `invest chat` | 已实现，没有用真实模型跑过 |
 | 手机推送 | 按约定暂不实现 |
@@ -42,7 +43,8 @@ cp portfolio.example.toml portfolio.toml  # 可选：录入自己的持仓
 .venv/bin/invest run after_close_review   # 盘后复盘
 .venv/bin/invest schedule                 # 按 config.toml 的时间表常驻运行
 .venv/bin/invest backup                   # 备份不进 git 的状态（data/、journal/、两份 toml）
-.venv/bin/python -m pytest -q             # 111 个离线测试
+.venv/bin/invest trade buy 012922 50      # 记一笔买入：金额 ÷ 确认净值 = 份额（卖出用 sell 代码 份额）
+.venv/bin/python -m pytest -q             # 116 个离线测试
 ```
 
 报告在 `reports/日期/流程.md`，每次运行的结构化结果在 `journal/`。
@@ -103,7 +105,7 @@ invest_agent/
   journal.py            决策日志读写（复盘对照的数据来源）
   market/               取数（yahoo）、场外净值（funds）、清洗（clean）、指标（metrics）、快照（snapshot）
 tutorial/               三级学习教材 + 项目评测报告
-tests/                  111 个离线测试：Scripted 模型替身，不联网、不调真实模型
+tests/                  116 个离线测试：Scripted 模型替身，不联网、不调真实模型
 .github/workflows/      CI：push / PR 时跑全部测试（Python 3.11–3.13）
 ```
 
@@ -215,7 +217,7 @@ purchase_date = 2026-12-20
 ## 测试与 CI
 
 ```bash
-.venv/bin/python -m pytest    # 111 个测试，约 7 秒，完全离线
+.venv/bin/python -m pytest    # 116 个测试，约 7 秒，完全离线
 ```
 
 测试套件不联网、不调真实模型：模型用 `Scripted` 替身（按提示词里的【角色】标记路由预设回答），净值接口打离线补丁——所以"模型输出不合格怎么办"这类降级路径也能反复验证。GitHub Actions 在每次 push / PR 时跑全部测试（Python 3.11–3.13 矩阵）。
