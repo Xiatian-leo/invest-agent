@@ -1,11 +1,11 @@
-"""命令行入口：check / run / schedule / chat / mail / backup。"""
+"""命令行入口：check / run / schedule / chat / mail / backup / trade。"""
 from __future__ import annotations
 
 import argparse
 import asyncio
 import logging
 import zipfile
-from datetime import datetime, time, timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 
 from . import __version__, llm
@@ -261,6 +261,38 @@ def _backup(args, settings: Settings) -> int:
     return 0
 
 
+def _trade(args, settings: Settings) -> int:
+    """记一笔交易并同步持仓：买入按金额自动换份额，卖出按份额。"""
+    from .trade import latest_nav, record_buy, record_sell
+
+    price, nav_date = args.price, ""
+    if price is None:
+        cached = latest_nav(settings.root, args.ticker)
+        if cached is None:
+            print(f"没有 {args.ticker} 的缓存净值；场内标的或首次使用请用 --price 指定成交价。")
+            return 2
+        price, nav_date = cached
+        print(f"用缓存净值 {price:g}（{nav_date}）作成交价；确认单出来后若不一致，直接改 portfolio.toml 里这笔 trades 和持仓两处。")
+    day = date.fromisoformat(args.date) if args.date else now_cn().date()
+    src = f"（净值日期 {nav_date}）" if nav_date else ""
+    try:
+        if args.trade_side == "buy":
+            result = record_buy(settings.root, args.ticker, args.amount, price, day, args.note)
+            print(f"买入 {args.ticker} {args.amount:g} 元 ÷ {price:g}{src} = {result['trade_shares']:g} 份")
+        else:
+            result = record_sell(settings.root, args.ticker, args.shares, price, day, args.note)
+            print(f"卖出 {args.ticker} {args.shares:g} 份 × {price:g}{src}")
+    except ValueError as exc:
+        print(f"没记上：{exc}")
+        return 2
+    if result["cost"] is not None:
+        print(f"持仓更新：{result['shares']:g} 份，摊薄成本 {result['cost']:g}")
+    else:
+        print(f"持仓更新：{result['shares']:g} 份")
+    print("已写入 portfolio.toml（trades 追加一笔；持仓 shares/cost 与 as_of 同步，注释保留）。")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="invest", description="个人投资咨询 agent")
     parser.add_argument("--version", action="version", version=__version__)
@@ -281,6 +313,18 @@ def main(argv: list[str] | None = None) -> int:
     backup = sub.add_parser("backup", help="备份不进 git 的状态（data/、journal/、config.toml、portfolio.toml）")
     backup.add_argument("--keep", type=int, default=10, help="保留最近几份，更早的删掉（默认 10）")
     backup.add_argument("--with-env", action="store_true", help="把 .env（含密钥）也打进备份，默认不打")
+    trade = sub.add_parser("trade", help="记一笔交易并同步持仓：买入按金额自动换份额（÷确认净值），卖出按份额")
+    side = trade.add_subparsers(dest="trade_side", required=True)
+    buy = side.add_parser("buy", help="记一笔买入：份额 = 金额 ÷ 成交价")
+    buy.add_argument("ticker", help="基金代码（要已在 portfolio.toml 的持仓里）")
+    buy.add_argument("amount", type=float, help="买入金额（元）")
+    sell = side.add_parser("sell", help="记一笔卖出：按份额")
+    sell.add_argument("ticker")
+    sell.add_argument("shares", type=float, help="卖出份额（App 确认单上的精确份数）")
+    for p in (buy, sell):
+        p.add_argument("--price", type=float, help="成交价/确认净值；不填则用场外基金缓存的最新净值")
+        p.add_argument("--date", help="交易日 YYYY-MM-DD，默认今天（北京时间）")
+        p.add_argument("--note", default="", help="备注（如：轮换、加仓）")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s", datefmt="%H:%M:%S")
@@ -322,4 +366,6 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if args.command == "mail":
         return _mail(args, settings)
+    if args.command == "trade":
+        return _trade(args, settings)
     return 1
