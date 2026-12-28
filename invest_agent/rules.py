@@ -174,10 +174,11 @@ def evaluate(
     }[regime]
     for state in an.states:
         name = state.direction.name
+        review_thr, halve_thr, exit_thr = rules.lines_for(state.direction)
         if state.direction.style == "defensive":
             # 压舱石不做动量止损：回撤线是给风险方向的；防御型按目标仓位再平衡，
             # 否则会出现"黄金 -15% 建议减半"和"防御型下限建议补仓"自相矛盾
-            if state.dd60 is not None and state.dd60 <= rules.trailing_review:
+            if state.dd60 is not None and state.dd60 <= review_thr:
                 out.append(
                     RuleResult(
                         "direction_trailing", INFO, name,
@@ -198,12 +199,12 @@ def evaluate(
             out.append(
                 RuleResult(
                     "direction_trailing", WARN, name,
-                    f"自 {rules.trailing_lookback_days} 日高点回撤 {state.dd60:.1%}，已触及复核线（{rules.trailing_review:.0%}）",
+                    f"自 {rules.trailing_lookback_days} 日高点回撤 {state.dd60:.1%}，已触及复核线（{review_thr:.0%}）",
                     review_action,
                 )
             )
         else:
-            threshold = getattr(rules, f"trailing_{state.trigger}")
+            threshold = {"halve": halve_thr, "exit": exit_thr}[state.trigger]
             out.append(
                 RuleResult(
                     "direction_trailing", TRIGGERED, name,
@@ -220,8 +221,9 @@ def evaluate(
         if state.dd60 is None or state.chg20 is None:
             continue
         if state.dd60 >= rules.near_high and state.chg20 >= rules.hot_20d:
+            review_thr = rules.lines_for(state.direction)[0]
             action = {
-                "弱势": f"高位区：不追加，等回踩复核线（{rules.trailing_review:.0%}）企稳后再评估",
+                "弱势": f"高位区：不追加，等回踩复核线（{review_thr:.0%}）企稳后再评估",
                 "中性": "高位区：持有不动，暂不新增买入",
                 "强势": "高位区：持有；要加仓须分批（单笔不超过上限），跌破复核线立即停手",
             }[regime]

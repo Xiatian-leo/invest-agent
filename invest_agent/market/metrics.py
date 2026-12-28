@@ -291,13 +291,10 @@ def _direction_states(
     weights: dict[str, float | None],
 ) -> list[DirectionState]:
     rules = settings.risk_policy.direction_rules
-    thresholds = (
-        ("exit", rules.trailing_exit),
-        ("halve", rules.trailing_halve),
-        ("review", rules.trailing_review),
-    )
     states: list[DirectionState] = []
     for direction in active_directions(settings, portfolio):
+        review, halve, exit_thr = rules.lines_for(direction)
+        thresholds = (("exit", exit_thr), ("halve", halve), ("review", review))
         held = [h for h in portfolio.holdings if h.direction == direction.id and h.ticker in metrics]
         if held:
             members, basis = [metrics[h.ticker] for h in held], "持仓"
@@ -320,7 +317,7 @@ def _direction_states(
             state.weight = sum(weights[h.ticker] for h in held)
         state.trigger = next((key for key, thr in thresholds if state.dd60 is not None and state.dd60 <= thr), "ok")
         state.members_past_exit = sum(
-            1 for m in members if m.high60 and m.price and m.price <= m.high60 * (1 + rules.trailing_exit)
+            1 for m in members if m.high60 and m.price and m.price <= m.high60 * (1 + exit_thr)
         )
         deep = [m.dd60_15d_min for m in members if m.dd60_15d_min is not None]
         state.recent_deep_dd = min(deep) if deep else None

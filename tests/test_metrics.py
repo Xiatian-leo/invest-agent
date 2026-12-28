@@ -93,9 +93,10 @@ def test_analysis_states_and_sessions(analysis):
     assert states["semiconductor"].trigger == "exit"
     assert states["humanoid_robotics"].trigger == "ok"
     assert all(s.basis == "代理标的" for s in states.values())
-    # dist：还要再跌多少才碰到触发线，已触发的是负数
+    # dist：还要再跌多少才碰到触发线，已触发的是负数（机器人配了高波动档覆盖，从自身线推导期望值）
     robot = states["humanoid_robotics"]
-    assert robot.dist["review"] > 0 and robot.dist["review"] == pytest.approx(1 - 0.9 / (1 + robot.dd60))
+    review_thr = (robot.direction.trailing or [-0.10])[0]
+    assert robot.dist["review"] > 0 and robot.dist["review"] == pytest.approx(1 - (1 + review_thr) / (1 + robot.dd60))
     assert states["semiconductor"].dist["halve"] < 0
     assert analysis.sessions["CN"] == "交易中"
     assert analysis.sessions["HK"] == "已收盘"  # 12-24 港股半日市

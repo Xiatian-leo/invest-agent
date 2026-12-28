@@ -7,7 +7,7 @@ from datetime import date
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 ROOT = Path(os.environ.get("INVEST_AGENT_ROOT") or Path(__file__).resolve().parent.parent)
 
@@ -50,6 +50,14 @@ class Direction(_Base):
     watchpoints: list[str] = []
     notes: str = ""
     proxies: dict[str, list[str]] = {}
+    trailing: list[float] | None = None  # 方向专属回撤线 [复核, 减半, 退出]；缺省用全局 direction_rules
+
+    @field_validator("trailing")
+    @classmethod
+    def _check_trailing(cls, value: list[float] | None) -> list[float] | None:
+        if value is not None and (len(value) != 3 or any(v >= 0 for v in value) or not value[0] > value[1] > value[2]):
+            raise ValueError("trailing 需要 3 个绝对值递增的负数：[复核, 减半, 退出]，如 [-0.15, -0.22, -0.30]")
+        return value
 
 
 class LadderStep(_Base):
@@ -65,6 +73,15 @@ class DirectionRules(_Base):
     trailing_exit: float = -0.20
     near_high: float = -0.05  # 距 60 日高点在这个范围内
     hot_20d: float = 0.10  # 且 20 日涨幅超过这个值 → 高位区（追涨拦截）
+
+    def lines_for(self, direction: "Direction") -> tuple[float, float, float]:
+        """该方向生效的回撤线（复核, 减半, 退出）：方向的 trailing 覆盖优先，否则全局默认。
+
+        分档背景（2026-12-28）：统一百分比线对不同波动率资产含义不同——对高波动主题，
+        全局线落在其正常波动带内、常年触发（警报疲劳）；对低波动资产反而是真信号。"""
+        if direction.trailing:
+            return tuple(direction.trailing)  # type: ignore[return-value]
+        return self.trailing_review, self.trailing_halve, self.trailing_exit
 
 
 class Rotation(_Base):

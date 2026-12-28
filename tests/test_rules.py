@@ -27,6 +27,18 @@ def test_rules_without_holdings(analysis, settings, portfolio):
     assert rules["data_freshness", "行情"].level == OK
 
 
+def test_direction_trailing_override_changes_trigger(settings, portfolio):
+    """高波动方向把线放宽到 [-0.20, -0.30, -0.40] 后，同样的深跌从退出线降为减半线——分档真的生效。"""
+    directions = [
+        d.model_copy(update={"trailing": [-0.20, -0.30, -0.40]}) if d.id == "semiconductor" else d
+        for d in settings.directions
+    ]
+    widened = settings.model_copy(update={"directions": directions})
+    analysis = analyze(widened, portfolio, fake_snapshot(widened, portfolio), NOW, collect_instruments(widened, portfolio))
+    rule = _index(evaluate(widened, portfolio, analysis, NOW))["direction_trailing", "半导体"]
+    assert rule.level == TRIGGERED and "减半线（-30%）" in rule.message
+
+
 def test_ladder_middle_step(settings, portfolio):
     """半导体和 A 股算力制造里各有一些成员下跌（等权合计约一半权重）：落在 -12% 档。"""
     snapshot = fake_snapshot(settings, portfolio)
